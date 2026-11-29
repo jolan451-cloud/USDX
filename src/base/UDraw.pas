@@ -1096,7 +1096,8 @@ end;
  * Left: position the bar starts at
  * LyricsMid: the middle of the lyrics relative to the position Left
  *)
-procedure SingDrawLyricHelperJukebox(Left, LyricsMid: real);
+procedure SingDrawLyricHelperJukeboxTrack(Left, LyricsMid: real; Track: integer;
+  LyricEngine: TLyricEngine; BarTop: real; Color: TRGB);
 var
   Bounds: TRecR;           // bounds of the lyric help bar
   BarProgress: real;       // progress of the lyrics helper
@@ -1108,7 +1109,6 @@ var
   FirstNoteDelta: integer; // time in beats between the start of the current line and its first note
   MoveStartX: real;        // x-pos. the bar starts to move from
   MoveDist: real;          // number of pixels the bar will move
-  LyricEngine: TLyricEngine;
 const
   BarWidth  = 50; // width  of the lyric helper bar
   BarHeight = 30; // height of the lyric helper bar
@@ -1116,10 +1116,10 @@ const
 begin
 
   // get current lyrics line and the time in beats of its first note
-  CurLine := @CurrentSong.Tracks[0].Lines[CurrentSong.Tracks[0].CurrentLine];
-
-  // FIXME: accessing ScreenSing is not that generic
-  LyricEngine := ScreenJukebox.Lyrics;
+  if (Track > High(CurrentSong.Tracks)) or
+     (Length(CurrentSong.Tracks[Track].Lines) = 0) then
+    Exit;
+  CurLine := @CurrentSong.Tracks[Track].Lines[CurrentSong.Tracks[Track].CurrentLine];
 
   // do not draw the lyrics helper if the current line does not contain any note
   if (Length(CurLine.Notes) > 0) then
@@ -1175,7 +1175,7 @@ begin
       end;
 
       Bounds.Right := Bounds.Left + BarWidth;
-      Bounds.Top := Theme.LyricBarJukebox.IndicatorYOffset + ScreenJukeBox.Lyrics.UpperLineY;
+      Bounds.Top := BarTop;
       Bounds.Bottom := Bounds.Top + BarHeight + 3;
 
       // draw lyric help bar
@@ -1185,14 +1185,22 @@ begin
         Y := Bounds.Top;
         W := Bounds.Right - Bounds.Left;
         H := Bounds.Bottom - Bounds.Top;
-        ColR := ScreenJukebox.LyricHelper.R;
-        ColG := ScreenJukebox.LyricHelper.G;
-        ColB := ScreenJukebox.LyricHelper.B;
+        ColR := Color.R;
+        ColG := Color.G;
+        ColB := Color.B;
         Alpha := BarAlpha;
       end;
       Renderer.DrawTexture(Tex_Lyric_Help_Bar);
     end;
   end;
+end;
+
+// lyric helper of the main jukebox lyrics (singer 1)
+procedure SingDrawLyricHelperJukebox(Left, LyricsMid: real);
+begin
+  SingDrawLyricHelperJukeboxTrack(Left, LyricsMid, 0, ScreenJukebox.Lyrics,
+    Theme.LyricBarJukebox.IndicatorYOffset + ScreenJukebox.Lyrics.UpperLineY,
+    ScreenJukebox.LyricHelper);
 end;
 
 procedure SingDraw;
@@ -1556,6 +1564,10 @@ begin
         DuetEngine.LineColor_act.B := ColP2.B;
         DuetEngine.LineColor_act.A := 1;
         DuetEngine.Draw(LyricsState.MidBeat);
+
+        // lyric helper of singer 2, so that singer 2 can also get ready to sing
+        SingDrawLyricHelperJukeboxTrack(NR.Left, NR.WMid, 1, DuetEngine,
+          Theme.LyricBarDuetP1.IndicatorYOffset + DuetEngine.UpperLineY, ColP2);
       end
       else
       begin
