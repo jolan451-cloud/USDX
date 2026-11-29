@@ -1503,6 +1503,10 @@ procedure SingDrawJukebox;
 var
   NR: TRecR;         // lyrics area bounds (NR = NoteRec?)
   LyricEngine: TLyricEngine;
+  DuetEngine: TLyricEngine;
+  SavedActColor: TRGBA;
+  SavedHelperColor: TRGB;
+  ColP1, ColP2: TRGB;
 begin
   // positions
   NR.Left := 20;
@@ -1519,9 +1523,46 @@ begin
   begin
     if (ScreenJukebox.LyricsStart) or ((not(ScreenJukebox.LyricsStart) and (LyricsState.GetCurrentTime() * 1000 >= LyricsState.StartTime - 3000))) then
     begin
+      if (ScreenJukebox.DuetActive) then
+      begin
+        // duet mode: singer 1 at the bottom, singer 2 at the top,
+        // each one with the color of its player
+        ColP1 := GetPlayerColor(Ini.PlayerColor[0]);
+        ColP2 := GetPlayerColor(Ini.PlayerColor[1]);
+
+        // the colors chosen by the user are only replaced while drawing,
+        // so that the jukebox options keep working as before
+        SavedActColor := LyricEngine.LineColor_act;
+        SavedHelperColor := ScreenJukebox.LyricHelper;
+        LyricEngine.LineColor_act.R := ColP1.R;
+        LyricEngine.LineColor_act.G := ColP1.G;
+        LyricEngine.LineColor_act.B := ColP1.B;
+        ScreenJukebox.LyricHelper := ColP1;
+
         LyricEngine.Draw(LyricsState.MidBeat);
         SingDrawLyricHelperJukebox(NR.Left, NR.WMid);
-        ScreenJukebox.LyricsStart := true;
+
+        LyricEngine.LineColor_act := SavedActColor;
+        ScreenJukebox.LyricHelper := SavedHelperColor;
+
+        // same look as the main lyrics, but with the color of player 2
+        DuetEngine := ScreenJukebox.LyricsDuet;
+        DuetEngine.FontFamily := LyricEngine.FontFamily;
+        DuetEngine.FontStyle := LyricEngine.FontStyle;
+        DuetEngine.LineColor_en := LyricEngine.LineColor_en;
+        DuetEngine.LineColor_dis := LyricEngine.LineColor_dis;
+        DuetEngine.LineColor_act.R := ColP2.R;
+        DuetEngine.LineColor_act.G := ColP2.G;
+        DuetEngine.LineColor_act.B := ColP2.B;
+        DuetEngine.LineColor_act.A := 1;
+        DuetEngine.Draw(LyricsState.MidBeat);
+      end
+      else
+      begin
+        LyricEngine.Draw(LyricsState.MidBeat);
+        SingDrawLyricHelperJukebox(NR.Left, NR.WMid);
+      end;
+      ScreenJukebox.LyricsStart := true;
     end;
   end;
 end;

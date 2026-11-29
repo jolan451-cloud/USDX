@@ -207,6 +207,10 @@ type
     Tex_Background: TTexture;
     FadeOut: boolean;
     Lyrics:  TLyricEngine;
+    // duet mode: second lyrics bar (top of the screen) for the part of singer 2.
+    // In duet mode, Lyrics (bottom) shows singer 1 and LyricsDuet shows singer 2.
+    LyricsDuet: TLyricEngine;
+    DuetActive: boolean; // true if the current song is a duet and duet mode is enabled
     LyricsAlpha : real;
     StaticCover: integer;
     LyricHelper: TRGB;
@@ -230,6 +234,7 @@ type
     procedure Pause; // toggle pause
 
     procedure OnSentenceChange(SentenceIndex: cardinal);  // for golden notes
+    procedure OnSentenceChangeDuet(SentenceIndex: cardinal); // same for the part of singer 2
 
     procedure DeleteSong(Id: integer);
     procedure FilterSongList(Filter: UTF8String);
@@ -1308,6 +1313,8 @@ begin
 
   // main text
   Lyrics.Clear();
+  if (DuetActive) then
+    LyricsDuet.Clear(CurrentSong.BPM);
 
 end;
 
@@ -1956,6 +1963,12 @@ begin
       Theme.LyricBar.UpperX, Theme.LyricBar.UpperY, Theme.LyricBar.UpperW, Theme.LyricBar.UpperH,
       Theme.LyricBar.LowerX, Theme.LyricBar.LowerY, Theme.LyricBar.LowerW, Theme.LyricBar.LowerH);
 
+  // lyrics of singer 2 for duet songs, shown at the top of the screen
+  LyricsDuet := TLyricEngine.Create(
+      Theme.LyricBarDuetP1.UpperX, Theme.LyricBarDuetP1.UpperY, Theme.LyricBarDuetP1.UpperW, Theme.LyricBarDuetP1.UpperH,
+      Theme.LyricBarDuetP1.LowerX, Theme.LyricBarDuetP1.LowerY, Theme.LyricBarDuetP1.LowerW, Theme.LyricBarDuetP1.LowerH);
+  DuetActive := false;
+
   fLyricsSync := TLyricsSyncSource.Create();
   fMusicSync := TMusicSyncSource.Create();
 
@@ -2047,6 +2060,7 @@ end;
 destructor TScreenJukebox.Destroy;
 begin
   Tex_Background.Free;
+  LyricsDuet.Free;
   inherited;
 end;
 
@@ -2440,6 +2454,23 @@ begin
 
 end;
 
+ // Called on sentence change of the part of singer 2 (duet mode only)
+ // SentenceIndex: index of the new active sentence in track 2
+procedure TScreenJukebox.OnSentenceChangeDuet(SentenceIndex: cardinal);
+begin
+  if (not DuetActive) then
+    Exit;
+
+  while (LyricsDuet.GetUpperLineIndex() < SentenceIndex) or
+    (not LyricsDuet.IsQueueFull) do
+  begin
+    if (LyricsDuet.LineCounter <= High(CurrentSong.Tracks[1].Lines)) then
+      LyricsDuet.AddLine(@CurrentSong.Tracks[1].Lines[LyricsDuet.LineCounter])
+    else
+      LyricsDuet.AddLine(nil);
+  end;
+end;
+
 function TLyricsSyncSource.GetClock(): real;
 begin
   Result := LyricsState.GetCurrentTime();
@@ -2672,6 +2703,19 @@ begin
         (Lyrics.LineCounter <= High(CurrentSong.Tracks[0].Lines)) do
   begin
     Lyrics.AddLine(@CurrentSong.Tracks[0].Lines[Lyrics.LineCounter]);
+  end;
+
+  // duet mode: also prepare the lyrics of singer 2
+  DuetActive := (Ini.JukeboxDuet = 1) and CurrentSong.isDuet and
+                (Length(CurrentSong.Tracks) > 1);
+  LyricsDuet.Clear(CurrentSong.BPM);
+  if (DuetActive) then
+  begin
+    while (not LyricsDuet.IsQueueFull) and
+          (LyricsDuet.LineCounter <= High(CurrentSong.Tracks[1].Lines)) do
+    begin
+      LyricsDuet.AddLine(@CurrentSong.Tracks[1].Lines[LyricsDuet.LineCounter]);
+    end;
   end;
 
   Max := 9;
