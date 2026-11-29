@@ -2598,7 +2598,12 @@ begin
     Exit;
   end;
 
-  AudioPlayback.Open(CurrentSong.Path.Append(CurrentSong.Audio),nil);
+  // open the instrumental track too (if the song has one),
+  // so that the vocals volume can be changed like in the sing screen
+  if (not Assigned(CurrentSong.Karaoke)) or (CurrentSong.Karaoke = PATH_NONE) then
+    AudioPlayback.Open(CurrentSong.Path.Append(CurrentSong.Audio), nil)
+  else
+    AudioPlayback.Open(CurrentSong.Path.Append(CurrentSong.Audio), CurrentSong.Path.Append(CurrentSong.Karaoke));
   AudioPlayback.SetVolume(1.0);
 
   {*

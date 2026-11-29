@@ -590,6 +590,7 @@ type
     SongOptionsLyricLineSlide:       TThemeSelectSlide;
     SongOptionsLyricPropertySlide:   TThemeSelectSlide;
     SongOptionsLyricAlphaSlide:      TThemeSelectSlide;
+    SongOptionsVocalsVolumeSlide:    TThemeSelectSlide;
     SelectR:            TThemeSelectSlide;
     SelectG:            TThemeSelectSlide;
     SelectB:            TThemeSelectSlide;
@@ -1667,6 +1668,17 @@ begin
       ThemeLoadSelectSlide(Jukebox.SelectR,    'JukeboxSongOptionsLyricSelectR');
       ThemeLoadSelectSlide(Jukebox.SelectG,    'JukeboxSongOptionsLyricSelectG');
       ThemeLoadSelectSlide(Jukebox.SelectB,    'JukeboxSongOptionsLyricSelectB');
+      // vocals volume in the jukebox options. Themes without this section get
+      // a slide just below the blue color slide.
+      if ThemeIni.SectionExists('JukeboxSongOptionsVocalsVolumeSlide') or
+         ((BaseThemeIni <> nil) and BaseThemeIni.SectionExists('JukeboxSongOptionsVocalsVolumeSlide')) then
+        ThemeLoadSelectSlide(Jukebox.SongOptionsVocalsVolumeSlide, 'JukeboxSongOptionsVocalsVolumeSlide')
+      else
+      begin
+        Jukebox.SongOptionsVocalsVolumeSlide := Jukebox.SongOptionsLyricColorSlide;
+        Jukebox.SongOptionsVocalsVolumeSlide.Y := Jukebox.SelectB.Y + 25;
+        Jukebox.SongOptionsVocalsVolumeSlide.Text := Language.Translate('JUKEBOX_SONGOPTIONS_VOCALS_VOLUME');
+      end;
       ThemeLoadStatic(Jukebox.PointerR,        'JukeboxSongOptionsLyricPointerR');
       ThemeLoadStatic(Jukebox.PointerG,        'JukeboxSongOptionsLyricPointerG');
       ThemeLoadStatic(Jukebox.PointerB,        'JukeboxSongOptionsLyricPointerB');
