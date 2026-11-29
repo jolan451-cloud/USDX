@@ -243,6 +243,7 @@ type
 
       // Jukebox
       JukeboxSongMenu: integer;
+      JukeboxDuet:     integer; // show both parts of duet songs in the jukebox
 
       JukeboxFont:     integer;
       JukeboxStyle:    integer;
@@ -442,6 +443,7 @@ const
   IHexOColor:    array[0..2] of UTF8String = ('000000', 'FFFFFF', '');
 
   IJukeboxSongMenu: array[0..1] of UTF8String = ('Off', 'On');
+  IJukeboxDuet:     array[0..1] of UTF8String = ('Off', 'On');
 
   IColor:         array[0..8] of UTF8String = ('Blue', 'Green', 'Pink', 'Red', 'Violet', 'Orange', 'Yellow', 'Brown', 'Black');
 
@@ -565,6 +567,7 @@ var
 
   ISingTimebarModeTranslated:      array[0..2] of UTF8String = ('Current', 'Remaining', 'Total');
   IJukeboxTimebarModeTranslated:      array[0..2] of UTF8String = ('Current', 'Remaining', 'Total');
+  IJukeboxDuetTranslated:             array[0..1] of UTF8String = ('Off', 'On');
 
   // Recording options
   IChannelPlayerTranslated:    array[0..IMaxPlayerCount] of UTF8String = ('Off', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12');
@@ -924,6 +927,9 @@ begin
   IJukeboxTimebarModeTranslated[0]          := ULanguage.Language.Translate('OPTION_VALUE_CURRENT');
   IJukeboxTimebarModeTranslated[1]          := ULanguage.Language.Translate('OPTION_VALUE_REMAINING');
   IJukeboxTimebarModeTranslated[2]          := ULanguage.Language.Translate('OPTION_VALUE_TOTAL');
+
+  IJukeboxDuetTranslated[0]                 := ULanguage.Language.Translate('OPTION_VALUE_OFF');
+  IJukeboxDuetTranslated[1]                 := ULanguage.Language.Translate('OPTION_VALUE_ON');
 
   IAudioOutputBufferSizeTranslated[0] := ULanguage.Language.Translate('OPTION_VALUE_AUTO');
   IAudioOutputBufferSizeTranslated[1] := '256';
@@ -1765,6 +1771,7 @@ begin
   JukeboxAlpha := ReadArrayIndex(ILyricsAlpha, IniFile, 'Jukebox', 'LyricsAlpha', 20);
 
   JukeboxSongMenu := ReadArrayIndex(IJukeboxSongMenu, IniFile, 'Jukebox', 'SongMenu', IGNORE_INDEX, 'On');
+  JukeboxDuet := ReadArrayIndex(IJukeboxDuet, IniFile, 'Jukebox', 'Duet', IGNORE_INDEX, 'On');
 
 
   JukeboxSingLineColor := ReadArrayIndex(IHexSingColor, IniFile, 'Jukebox', 'SingLineColor', High(IHexSingColor));
@@ -2073,6 +2080,7 @@ begin
     IniFile.WriteString('Jukebox', 'LyricsStyle', ILyricsStyle[JukeboxStyle]);
     IniFile.WriteString('Jukebox', 'LyricsEffect', ILyricsEffect[JukeboxEffect]);
     IniFile.WriteString('Jukebox', 'LyricsAlpha', ILyricsAlpha[JukeboxAlpha]);
+    IniFile.WriteString('Jukebox', 'Duet', IJukeboxDuet[JukeboxDuet]);
 
     if (JukeboxSingLineColor <> High(ISingLineColor)) then
     begin

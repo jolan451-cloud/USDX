@@ -143,6 +143,7 @@ uses
 
 type
   InteractionID = (
+    iDuetSlide,
     iFontSlide,
     iStyleSlide,
     iEffectSlide,
@@ -827,6 +828,7 @@ end;
 procedure TScreenOptionsJukebox.LoadWidgets;
 begin
   // when editing this, also update the InteractionID enum declaration
+  AddSelectSlide('JUKEBOX_OPTIONS_DUET', Ini.JukeboxDuet, IJukeboxDuetTranslated);
   FontSelect := AddSelectSlide('SING_OPTIONS_LYRICS_FONT', Ini.JukeboxFont, FontFamilyNames);
   StyleSelect := AddSelectSlide('SING_OPTIONS_LYRICS_STYLE', Ini.JukeboxStyle, ILyricsStyleTranslated);
   AddSelectSlide('SING_OPTIONS_LYRICS_EFFECT', Ini.JukeboxEffect, ILyricsEffectTranslated);

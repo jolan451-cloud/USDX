@@ -317,14 +317,20 @@ end;
 
 procedure SingJukebox(Screen: TScreenJukebox);
 var
-  Count:   integer;
-  CountGr: integer;
-  CP:      integer;
+  Count:    integer;
+  CountGr:  integer;
+  CP:       integer;
+  MaxTrack: integer;
 begin
   LyricsState.UpdateBeats();
 
+  // in duet mode the part of singer 2 (track 1) is followed too
+  MaxTrack := 0;
+  if (Screen.DuetActive) then
+    MaxTrack := 1;
+
   // sentences routines
-  for CountGr := 0 to 0 do //High(Tracks)
+  for CountGr := 0 to MaxTrack do
   begin;
     CP := CountGr;
     // old parts
@@ -340,6 +346,8 @@ begin
 
   // on sentence change...
   Screen.onSentenceChange(CurrentSong.Tracks[0].CurrentLine);
+  if (Screen.DuetActive) then
+    Screen.OnSentenceChangeDuet(CurrentSong.Tracks[1].CurrentLine);
 end;
 
 procedure NewSentence(CP: integer; Screen: TScreenSingController);
