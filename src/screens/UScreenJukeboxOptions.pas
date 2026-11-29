@@ -61,6 +61,11 @@ type
       HeightVideo: array [0..200] of UTF8String;
       WidthVideo: array [0..200] of UTF8String;
       PositionLyric: array [0..100] of UTF8String;
+      VocalsVolumeOptions: array [0..20] of UTF8String; // 0%, 5%, ..., 100%
+
+      VocalsVolumeSelect:  integer; // select slide of the vocals volume
+      AppliedVocalsVolume: integer; // vocals volume (percent) currently used by the playback
+      VocalsVolumeChanged: boolean; // vocals volume must be saved in config.ini
 
       LineSelect:      integer;
       PropertySelect:  integer;
@@ -124,6 +129,8 @@ type
       //Whether the Menu should be Drawn
       //Visible //Whether the Menu should be Drawn
       procedure SetVisible(Value: boolean);
+    private
+      procedure ApplyVocalsVolume;
     public
 
       AspectVideoIndex: integer;
@@ -135,6 +142,7 @@ type
       ColorLyricIndex: integer;
       LineLyricIndex: integer;
       PropertyLyricIndex: integer;
+      VocalsVolumeIndex: integer;
 
       constructor Create; override;
 
@@ -181,7 +189,8 @@ uses
   UMain,
   UParty,
   UScreenJukebox,
-  UUnicodeUtils;
+  UUnicodeUtils,
+  Math;
 
 function TScreenJukeboxOptions.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: integer): boolean;
 begin
@@ -256,19 +265,19 @@ begin
         begin
 
           // default
-          if (Interaction = 11) then
+          if (Interaction = 12) then
           begin
             LoadDefaultOptions;
           end;
 
           // save
-          if (Interaction = 12) then
+          if (Interaction = 13) then
           begin
             SaveSongOptions;
           end;
 
           // close
-          if (Interaction = 13) then
+          if (Interaction = 14) then
           begin
             Visible := false;
             ScreenJukebox.CloseClickTime := SDL_GetTicks;
@@ -563,6 +572,17 @@ begin
   Theme.Jukebox.SelectB.oneItemOnly := true;
   BlueSelect := AddSelectSlide(Theme.Jukebox.SelectB, Blue, IBlue);
 
+  // vocals volume (same setting as Options > Sound > Vocals volume),
+  // so that it can be changed while a song is playing
+  for I := 0 to High(VocalsVolumeOptions) do
+    VocalsVolumeOptions[I] := IntToStr(I * 5) + '%';
+  VocalsVolumeIndex := EnsureRange(Round(Ini.VocalsVolume / 5), 0, High(VocalsVolumeOptions));
+  AppliedVocalsVolume := Ini.VocalsVolume;
+  VocalsVolumeChanged := false;
+  Theme.Jukebox.SongOptionsVocalsVolumeSlide.showArrows  := true;
+  Theme.Jukebox.SongOptionsVocalsVolumeSlide.oneItemOnly := true;
+  VocalsVolumeSelect := AddSelectSlide(Theme.Jukebox.SongOptionsVocalsVolumeSlide, VocalsVolumeIndex, VocalsVolumeOptions);
+
   TexR := AddStatic(Theme.Jukebox.TexR);
   TexG := AddStatic(Theme.Jukebox.TexG);
   TexB := AddStatic(Theme.Jukebox.TexB);
@@ -608,6 +628,13 @@ begin
   if (fVisible = false) and (Value = true) then
     OnShow;
 
+  // save the vocals volume when the options are closed
+  if (fVisible = true) and (Value = false) and VocalsVolumeChanged then
+  begin
+    VocalsVolumeChanged := false;
+    Ini.Save;
+  end;
+
   ScreenJukebox.SongListVisible := false;
   fVisible := Value;
 end;
@@ -623,6 +650,11 @@ begin
   Text[TextSaved].Visible := false;
 
   UpdatePropertyList();
+
+  // the vocals volume may have been changed in the main options
+  VocalsVolumeIndex := EnsureRange(Round(Ini.VocalsVolume / 5), 0, High(VocalsVolumeOptions));
+  SelectsS[VocalsVolumeSelect].SetSelectOpt(VocalsVolumeIndex);
+  AppliedVocalsVolume := Ini.VocalsVolume;
 
   Interaction := 0;
 end;
@@ -644,7 +676,23 @@ begin
   for I := 0 to High(Button) do
     Button[I].Draw;
 
+  // apply a new vocals volume at once (keyboard or mouse)
+  ApplyVocalsVolume;
+
   Result := true;
+end;
+
+procedure TScreenJukeboxOptions.ApplyVocalsVolume;
+var
+  NewVolume: integer;
+begin
+  NewVolume := VocalsVolumeIndex * 5;
+  if (NewVolume <> AppliedVocalsVolume) then
+  begin
+    SetVocalsVolumePercent(NewVolume);
+    AppliedVocalsVolume := NewVolume;
+    VocalsVolumeChanged := true;
+  end;
 end;
 
 procedure TScreenJukeboxOptions.UpdateVideoProperty();
