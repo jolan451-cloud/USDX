@@ -2333,7 +2333,9 @@ begin
 
   // check for music finish
   //Log.LogError('Check for music finish: ' + BoolToStr(Music.Finished) + ' ' + FloatToStr(LyricsState.CurrentTime*1000) + ' ' + IntToStr(CurrentSong.Finish));
-  if ShowFinish then
+  // a song that was never started (paused on jukebox start) reports its music as
+  // finished: do not skip to the next song while paused
+  if ShowFinish and (not Paused) then
   begin
     if (not FinishedMusic) and
        ((CurrentSong.Finish = 0) or
