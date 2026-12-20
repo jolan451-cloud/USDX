@@ -166,11 +166,22 @@ begin
   FontIni.Free;
 end;
 
-procedure BuildFonts;
 var
-  FontNameIndex, FontStyleIndex, FallbackIndex: integer;
-  FontIni: TMemIniFile;
-  FontIniPath: IPath;
+  // fonts.ini stays open after BuildFonts so that the fonts can be built
+  // the first time they are used (see EnsureFont)
+  FontConfig: TMemIniFile = nil;
+  FontConfigDir: IPath;
+  FontBuilt: array of array of boolean;
+
+{**
+ * Builds one font (family + style) as described in fonts.ini.
+ * Building a font renders its glyphs, which takes a noticeable amount of time
+ * (about 0.1 s per font, 12 fonts with the default fonts.ini). Only a few of
+ * them are used at startup, so each font is built the first time it is used.
+ *}
+procedure EnsureFont(FontNameIndex, FontStyleIndex: integer);
+var
+  FallbackIndex: integer;
   FontFile: IPath;
   FontMaxResolution: Integer;
   FontPreCache: Integer;
@@ -178,93 +189,118 @@ var
   Embolden: single;
   OutlineFont: TFTScalableOutlineFont;
   SectionName: string;
-  I: integer;
 begin
-  FontIni := nil;
-  for I := 0 to FontPaths.Count - 1 do
-  begin
-    FontIniPath := IPath(FontPaths[I]).Append('fonts.ini');
-    if FontIniPath.IsFile then
-    begin
-      FontIni := TMemIniFile.Create(FontIniPath.ToNative);
-      break;
-    end;
-  end;
-  if (FontIni = nil) then
-    raise Exception.Create('Could not find fonts.ini file');
+  if (FontConfig = nil) or
+     (FontNameIndex < 0) or (FontNameIndex > High(FontBuilt)) or
+     (FontStyleIndex < 0) or (FontStyleIndex > High(FontBuilt[FontNameIndex])) or
+     (FontNameIndex >= FontSections.Count) then
+    Exit;
+  if FontBuilt[FontNameIndex][FontStyleIndex] then
+    Exit;
+  FontBuilt[FontNameIndex][FontStyleIndex] := true;
 
   try
-    for FontNameIndex := 0 to FontSections.Count-1 do
+    SectionName := FontSections[FontNameIndex];
+    FontFile := FindFontFile(FontConfigDir, FontConfig.ReadString(SectionName, FONT_STYLES[FontStyleIndex] + 'File', ''));
+    if (FontFile.Equals(PATH_NONE)) then
+      Exit;
+
+    Log.LogStatus('Building font ' + SectionName + ' ' + FONT_STYLES[FontStyleIndex], 'EnsureFont');
+
+    FontMaxResolution := FontConfig.ReadInteger(SectionName, FONT_STYLES[FontStyleIndex] + 'MaxResolution', 64);
+    Embolden := FontConfig.ReadFloat(SectionName, FONT_STYLES[FontStyleIndex] + 'Embolden', 0.0);
+    Outline := FontConfig.ReadFloat(SectionName, FONT_STYLES[FontStyleIndex] + 'Outline', 0.0);
+    FontPreCache := FontConfig.ReadInteger(SectionName, FONT_STYLES[FontStyleIndex] + 'PreCache', 1);
+
+    if (FONT_STYLES[FontStyleIndex] <> 'Outline') then
     begin
-      for FontStyleIndex := 0 to High(FONT_STYLES) do
-      begin
-        SectionName := FontSections[FontNameIndex];
-        FontFile := FindFontFile(FontIniPath.GetDir, FontIni.ReadString(SectionName, FONT_STYLES[FontStyleIndex] + 'File', ''));
-        if (FontFile.Equals(PATH_NONE)) then
-          Continue;
+      // normal (non-outlined) font
+      Fonts[FontNameIndex][FontStyleIndex].Font := TFTScalableFont.Create(
+        FontFile,
+        FontMaxResolution,
+        Embolden,
+        True,
+        (FontPreCache<>0)
+      );
+      Fonts[FontNameIndex][FontStyleIndex].Outlined := false;
+    end
+    else
+    begin
+      // outlined font
+      OutlineFont := TFTScalableOutlineFont.Create(
+        FontFile,
+        FontMaxResolution,
+        Outline,
+        True,
+        (FontPreCache<>0)
+      );
+      OutlineFont.SetOutlineColor(
+        FontConfig.ReadFloat(SectionName, 'OutlineColorR',  0.0),
+        FontConfig.ReadFloat(SectionName, 'OutlineColorG',  0.0),
+        FontConfig.ReadFloat(SectionName, 'OutlineColorB',  0.0),
+        FontConfig.ReadFloat(SectionName, 'OutlineColorA', -1.0)
+      );
+      Fonts[FontNameIndex][FontStyleIndex].Font := OutlineFont;
+      Fonts[FontNameIndex][FontStyleIndex].Outlined := true;
+    end;
 
-        FontMaxResolution := FontIni.ReadInteger(SectionName, FONT_STYLES[FontStyleIndex] + 'MaxResolution', 64);
-        Embolden := FontIni.ReadFloat(SectionName, FONT_STYLES[FontStyleIndex] + 'Embolden', 0.0);
-        Outline := FontIni.ReadFloat(SectionName, FONT_STYLES[FontStyleIndex] + 'Outline', 0.0);
-        FontPreCache := FontIni.ReadInteger(SectionName, FONT_STYLES[FontStyleIndex] + 'PreCache', 1);
+    Fonts[FontNameIndex][FontStyleIndex].Font.GlyphSpacing := FontConfig.ReadFloat(SectionName, FONT_STYLES[FontStyleIndex] + 'GlyphSpacing', 0.0);
+    Fonts[FontNameIndex][FontStyleIndex].Font.Stretch := FontConfig.ReadFloat(SectionName, FONT_STYLES[FontStyleIndex] + 'Stretch', 1.0);
 
-        if (FONT_STYLES[FontStyleIndex] <> 'Outline') then
-        begin
-          // normal (non-outlined) font
-          Fonts[FontNameIndex][FontStyleIndex].Font := TFTScalableFont.Create(
-            FontFile,
-            FontMaxResolution,
-            Embolden,
-            True,
-            (FontPreCache<>0)
-          );
-          Fonts[FontNameIndex][FontStyleIndex].Outlined := false;
-        end
-        else
-        begin
-          // outlined font
-          OutlineFont := TFTScalableOutlineFont.Create(
-            FontFile,
-            FontMaxResolution,
-            Outline,
-            True,
-            (FontPreCache<>0)
-          );
-          OutlineFont.SetOutlineColor(
-            FontIni.ReadFloat(SectionName, 'OutlineColorR',  0.0),
-            FontIni.ReadFloat(SectionName, 'OutlineColorG',  0.0),
-            FontIni.ReadFloat(SectionName, 'OutlineColorB',  0.0),
-            FontIni.ReadFloat(SectionName, 'OutlineColorA', -1.0)
-          );
-          Fonts[FontNameIndex][FontStyleIndex].Font := OutlineFont;
-          Fonts[FontNameIndex][FontStyleIndex].Outlined := true;
-        end;
-
-        Fonts[FontNameIndex][FontStyleIndex].Font.GlyphSpacing := FontIni.ReadFloat(SectionName, FONT_STYLES[FontStyleIndex] + 'GlyphSpacing', 0.0);
-        Fonts[FontNameIndex][FontStyleIndex].Font.Stretch := FontIni.ReadFloat(SectionName, FONT_STYLES[FontStyleIndex] + 'Stretch', 1.0);
-
-        for FallbackIndex := 1 to 25 do
-        begin
-          FontFile := FindFontFile(FontIniPath.GetDir, FontIni.ReadString(SectionName , FONT_STYLES[FontStyleIndex] + 'FallbackFile' + IntToStr(FallbackIndex), ''));
-          if (FontFile.Equals(PATH_NONE)) then
-            Continue;
-          try
-            Fonts[FontNameIndex][FontStyleIndex].Font.AddFallback(FontFile);
-          except
-            on E: EFontError do
-              Log.LogError('Setting font fallback ''' + FontFile.ToNative() + ''' failed: ' + E.Message);
-          end;
-        end;
+    for FallbackIndex := 1 to 25 do
+    begin
+      FontFile := FindFontFile(FontConfigDir, FontConfig.ReadString(SectionName , FONT_STYLES[FontStyleIndex] + 'FallbackFile' + IntToStr(FallbackIndex), ''));
+      if (FontFile.Equals(PATH_NONE)) then
+        Continue;
+      try
+        Fonts[FontNameIndex][FontStyleIndex].Font.AddFallback(FontFile);
+      except
+        on E: EFontError do
+          Log.LogError('Setting font fallback ''' + FontFile.ToNative() + ''' failed: ' + E.Message);
       end;
     end;
   except
     on E: EFontError do
       Log.LogCritical(E.Message, 'BuildFont');
   end;
+end;
 
-  FontSections.Free;
-  // close ini-file
-  FontIni.Free;
+{**
+ * Returns the active font (CurrentFont), building it first if needed.
+ *}
+function ActiveFont(): PGLFont;
+begin
+  EnsureFont(CurrentFont.FontFamily, CurrentFont.FontStyle);
+  Result := @Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle];
+end;
+
+procedure BuildFonts;
+var
+  FontIniPath: IPath;
+  I, J: integer;
+begin
+  FreeAndNil(FontConfig);
+  for I := 0 to FontPaths.Count - 1 do
+  begin
+    FontIniPath := IPath(FontPaths[I]).Append('fonts.ini');
+    if FontIniPath.IsFile then
+    begin
+      FontConfig := TMemIniFile.Create(FontIniPath.ToNative);
+      FontConfigDir := FontIniPath.GetDir;
+      break;
+    end;
+  end;
+  if (FontConfig = nil) then
+    raise Exception.Create('Could not find fonts.ini file');
+
+  // fonts are built on first use, see EnsureFont
+  SetLength(FontBuilt, Length(Fonts));
+  for I := 0 to High(Fonts) do
+  begin
+    SetLength(FontBuilt[I], Length(Fonts[I]));
+    for J := 0 to High(Fonts[I]) do
+      FontBuilt[I][J] := false;
+  end;
 end;
 
 
@@ -275,14 +311,20 @@ var
 begin
   for I := 0 to High(Fonts) do
     for J := 0 to High(Fonts[I]) do
+    begin
       Fonts[I][J].Font.Free;
+      Fonts[I][J].Font := nil;
+    end;
+  SetLength(FontBuilt, 0);
+  FreeAndNil(FontConfig);
+  FreeAndNil(FontSections);
 end;
 
 function TextWidth(const text: UTF8String): real;
 var
   Bounds: TBoundsDbl;
 begin
-  Bounds := Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.BBox(Text, true);
+  Bounds := ActiveFont()^.Font.BBox(Text, true);
   Result := Bounds.Right;
 end;
 
@@ -295,7 +337,7 @@ begin
   if (Text = '') then
     Exit;
 
-  GLFont := @Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle];
+  GLFont := ActiveFont();
 
   // draw string
   GLFont.Font.Print(Text, GLFont.X, GLFont.Y + GLFont.Font.Ascender, GLFont.Z);
@@ -312,23 +354,23 @@ end;
 
 procedure SetFontPos(X, Y: real);
 begin
-  Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].X := X;
-  Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Y := Y;
+  ActiveFont()^.X := X;
+  ActiveFont()^.Y := Y;
 end;
 
 procedure SetFontZ(Z: real);
 begin
-  Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Z := Z;
+  ActiveFont()^.Z := Z;
 end;
 
 procedure SetFontSize(Size: real);
 begin
-  Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Height := Size;
+  ActiveFont()^.Font.Height := Size;
 end;
 
 function GetFontSize(): real;
 begin
-  Result := Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Height;
+  Result := ActiveFont()^.Font.Height;
 end;
 
 procedure SetFontFamily(FontFamily: integer);
@@ -356,29 +398,29 @@ end;
 procedure SetFontItalic(Enable: boolean);
 begin
   if (Enable) then
-    Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Style := Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Style + [Italic]
+    ActiveFont()^.Font.Style := ActiveFont()^.Font.Style + [Italic]
   else
-    Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Style := Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Style - [Italic]
+    ActiveFont()^.Font.Style := ActiveFont()^.Font.Style - [Italic]
 end;
 
 procedure SetFontReflection(Enable: boolean; Spacing: real);
 begin
   if (Enable) then
-    Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Style := Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Style + [Reflect]
+    ActiveFont()^.Font.Style := ActiveFont()^.Font.Style + [Reflect]
   else
-    Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Style := Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Style - [Reflect];
-  Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.ReflectionSpacing := Spacing - Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Descender;
+    ActiveFont()^.Font.Style := ActiveFont()^.Font.Style - [Reflect];
+  ActiveFont()^.Font.ReflectionSpacing := Spacing - ActiveFont()^.Font.Descender;
 end;
 
 procedure SetOutlineColor(R, G, B, A: single);
 begin
-  if (Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Outlined) then
-    TFTScalableOutlineFont(Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font).SetOutlineColor(R, G, B, A);
+  if (ActiveFont()^.Outlined) then
+    TFTScalableOutlineFont(ActiveFont()^.Font).SetOutlineColor(R, G, B, A);
 end;
 
 procedure SetFontColor(R, G, B, A: single);
 begin
-  Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.SetColor(R, G, B, A);
+  ActiveFont()^.Font.SetColor(R, G, B, A);
 end;
 
 end.

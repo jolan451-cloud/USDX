@@ -218,7 +218,9 @@ procedure TScreenLoading.SetStatus(const Value: UTF8String);
 begin
   if (StatusTextIndex >= 0) and (StatusTextIndex < Length(Text)) then
     Text[StatusTextIndex].Text := Value;
-  RefreshProgress(true);
+  // not forced: each forced redraw waits for the screen refresh (vsync),
+  // which made the 21 status steps of LoadScreens cost about 0.3 s
+  RefreshProgress;
 end;
 
 procedure TScreenLoading.RefreshProgress(Force: boolean);
