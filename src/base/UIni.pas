@@ -621,6 +621,7 @@ type
       procedure LogWriteError(const E: Exception);
     public
       constructor Create(const FileName, LogSource: string);
+      destructor Destroy; override;
       procedure WriteString(const Section, Ident, Value: string); override;
       procedure DeleteKey(const Section, Ident: string); override;
   end;
@@ -633,6 +634,24 @@ begin
   inherited Create(FileName);
   FLogSource := LogSource;
   FWriteFailed := false;
+  // Without caching, TIniFile rewrites the whole file on every single
+  // WriteString (about 200 times in TIni.Save, 0.2 s at each startup).
+  // The file is now written once, when the object is freed.
+  CacheUpdates := true;
+end;
+
+destructor TSafeIniFile.Destroy;
+begin
+  if not FWriteFailed then
+  begin
+    try
+      UpdateFile;
+    except
+      on E: Exception do
+        LogWriteError(E);
+    end;
+  end;
+  inherited;
 end;
 
 procedure TSafeIniFile.LogWriteError(const E: Exception);
