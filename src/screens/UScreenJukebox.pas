@@ -187,6 +187,7 @@ type
     SongListVisibleFix:  boolean;
     SongMenuVisible:     boolean;
     LastTickChangeSong:  cardinal;
+    LastNowPlayingTick:  cardinal;
     MouseDownList:       cardinal;
     MoveDown:            boolean;
     MouseUpList:         cardinal;
@@ -230,6 +231,7 @@ type
     procedure DrawBlackBars();
 
     procedure PlayMusic(ID: integer; ShowList: boolean);
+    procedure WriteNowPlaying;
     procedure Play;
     procedure Finish;
     procedure Pause; // toggle pause
@@ -285,6 +287,7 @@ uses
   UMenuButton,
   UMenuInteract,
   UNote,
+  UNowPlaying,
   UParty,
   URecord,
   USkins,
@@ -2236,6 +2239,7 @@ end;
 
 procedure TScreenJukebox.OnHide;
 begin
+  NowPlayingClear;
   FreeAndNil(Tex_Background);
   if fShowWebcam then
         begin
@@ -2252,6 +2256,31 @@ begin
 
 end;
 
+procedure TScreenJukebox.WriteNowPlaying;
+const
+  MAX_UPCOMING = 30;
+var
+  Upcoming: TNowPlayingSongs;
+  I, Count: integer;
+begin
+  LastNowPlayingTick := SDL_GetTicks();
+  if (CurrentSong = nil) then
+    Exit;
+  SetLength(Upcoming, 0);
+  Count := 0;
+  for I := CurrentSongList + 1 to High(JukeboxVisibleSongs) do
+  begin
+    if (Count >= MAX_UPCOMING) then
+      Break;
+    if (I < 0) then
+      Continue;
+    SetLength(Upcoming, Count + 1);
+    Upcoming[Count] := CatSongs.Song[JukeboxVisibleSongs[I]];
+    Inc(Count);
+  end;
+  NowPlayingSet(CurrentSong, 'jukebox', Upcoming, Length(JukeboxVisibleSongs));
+end;
+
 function TScreenJukebox.Draw: boolean;
 var
   DisplayTime:  real;
@@ -2261,6 +2290,10 @@ var
   CurLyricsTime: real;
   VideoFrameTime: Extended;
 begin
+  // keep en-cours.json (current song + upcoming songs) in step with the list
+  if (SDL_GetTicks() - LastNowPlayingTick > 2000) then
+    WriteNowPlaying;
+
   Renderer.ClearFrameBuffer(CLEAR_COLOR or CLEAR_DEPTH);
   Background.Draw;
 
@@ -2582,6 +2615,7 @@ begin
     if high(JukeboxVisibleSongs) < 0 then
        Finish;
     CurrentSong := CatSongs.Song[JukeboxVisibleSongs[ID]];
+    WriteNowPlaying;
     Text[JukeboxTextActualSongArtist].Text := CurrentSong.Artist;
     Text[JukeboxTextActualSongTitle].Text := CurrentSong.Title;
 

@@ -210,6 +210,7 @@ uses
   UNote,
   URecord,
   UParty,
+  UNowPlaying,
   UPathUtils,
   USong,
   UUnicodeUtils,
@@ -1059,6 +1060,7 @@ begin
   end;
 
   CurrentSong := CatSongs.Song[CatSongs.Selected];
+  NowPlayingSet(CurrentSong, 'chant');
   if (not Assigned(AudioPlayback)) or (AudioPlayback.Length = 0) or (CurrentSong.Path.Append(CurrentSong.Audio).ToNative <> AudioPlayback.GetFileName) then
   begin
     if (not Assigned(CurrentSong.Karaoke)) or (CurrentSong.Karaoke = PATH_NONE) then
@@ -1384,6 +1386,8 @@ end;
 
 procedure TScreenSingController.OnHide;
 begin
+  NowPlayingClear;
+
   // close video files
   fVideoClip := nil;
   fCurrentVideo := nil;
