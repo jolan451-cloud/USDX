@@ -209,6 +209,7 @@ uses
   UGraphicClasses   in 'base\UGraphicClasses.pas',
   UPlaylist         in 'base\UPlaylist.pas',
   UNowPlaying       in 'base\UNowPlaying.pas',
+  USoiree           in 'base\USoiree.pas',
   UCommandLine      in 'base\UCommandLine.pas',
   URingBuffer       in 'base\URingBuffer.pas',
   USingScores       in 'base\USingScores.pas',

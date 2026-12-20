@@ -211,6 +211,7 @@ uses
   URecord,
   UParty,
   UNowPlaying,
+  USoiree,
   UPathUtils,
   USong,
   UUnicodeUtils,
@@ -1387,6 +1388,7 @@ end;
 procedure TScreenSingController.OnHide;
 begin
   NowPlayingClear;
+  SoireeClearReactions;
 
   // close video files
   fVideoClip := nil;
@@ -1592,6 +1594,7 @@ begin
   Text[screenSingViewRef.TextP6DuetSixP].Visible   := V6DuetSixP and ScreenSing.Settings.AvatarsVisible;
 
   Result := screenSingViewRef.Draw();
+  SoireeDrawReactions;
 end;
 
 function TScreenSingController.FinishedMusic: boolean;

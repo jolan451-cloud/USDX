@@ -232,6 +232,7 @@ type
 
     procedure PlayMusic(ID: integer; ShowList: boolean);
     procedure WriteNowPlaying;
+    procedure AddRequestedSongs;
     procedure Play;
     procedure Finish;
     procedure Pause; // toggle pause
@@ -288,6 +289,7 @@ uses
   UMenuInteract,
   UNote,
   UNowPlaying,
+  USoiree,
   UParty,
   URecord,
   USkins,
@@ -2240,6 +2242,7 @@ end;
 procedure TScreenJukebox.OnHide;
 begin
   NowPlayingClear;
+  SoireeClearReactions;
   FreeAndNil(Tex_Background);
   if fShowWebcam then
         begin
@@ -2256,6 +2259,29 @@ begin
 
 end;
 
+procedure TScreenJukebox.AddRequestedSongs;
+var
+  Requests: TSongRequests;
+  R, I: integer;
+  Song: TSong;
+begin
+  Requests := SoireeTakeRequests;
+  for R := 0 to High(Requests) do
+    for I := 0 to High(CatSongs.Song) do
+    begin
+      Song := CatSongs.Song[I];
+      if (not Song.Main) and
+         (UTF8CompareText(Trim(Song.Artist), Requests[R].Artist) = 0) and
+         (UTF8CompareText(Trim(Song.Title), Requests[R].Title) = 0) then
+      begin
+        // only added if not in the list yet
+        AddSongToJukeboxList(I);
+        Log.LogStatus('Song requested from the evening page: ' + Song.Artist + ' - ' + Song.Title, 'Jukebox');
+        Break;
+      end;
+    end;
+end;
+
 procedure TScreenJukebox.WriteNowPlaying;
 const
   MAX_UPCOMING = 30;
@@ -2264,6 +2290,7 @@ var
   I, Count: integer;
 begin
   LastNowPlayingTick := SDL_GetTicks();
+  AddRequestedSongs;
   if (CurrentSong = nil) then
     Exit;
   SetLength(Upcoming, 0);
@@ -2445,6 +2472,8 @@ begin
 
     Button[SongDescriptionClone].Draw();
   end;
+  SoireeDrawReactions;
+
   if Paused = true then
      SDL_Delay(33);
   Result := true;
