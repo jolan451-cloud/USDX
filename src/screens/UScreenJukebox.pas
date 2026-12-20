@@ -170,6 +170,7 @@ type
   protected
     eSongLoaded:       THookableEvent; //< event is called after lyrics of a song are loaded on OnShow
     Paused:            boolean; //pause Mod
+    StartPaused:       boolean; // load the next song paused (no autoplay on start)
     NumEmptySentences: integer;
 
   public
@@ -2168,7 +2169,11 @@ procedure TScreenJukebox.OnShowFinish();
 begin
   Reset;
 
+  // do not start a song automatically when the jukebox opens:
+  // the first song is loaded but stays paused until the user presses play
+  StartPaused := true;
   PlayMusic(0, true);
+  StartPaused := false;
 end;
 
 procedure TScreenJukebox.Play();
@@ -2199,11 +2204,26 @@ begin
     else
       LyricsState.SetSyncSource(nil);
 
-  // start lyrics
-  LyricsState.Start(true);
+  if (StartPaused) then
+  begin
+    // jukebox just opened: keep the song paused, the user starts it with play
+    StartPaused := false;
+    Paused := true;
 
-  // start music
+    if fCurrentVideo <> nil then
+      fCurrentVideo.Pause;
+
+    Button[JukeboxSongMenuPlayPause].SetSelect(Paused);
+    Button[JukeboxPlayPause].SetSelect(Paused);
+  end
+  else
+  begin
+    // start lyrics
+    LyricsState.Start(true);
+
+    // start music
     AudioPlayback.Play();
+  end;
 
   // start timer
   CountSkipTimeSet;
