@@ -93,6 +93,7 @@ type
       function GetVocalsBalance: single;
       function HasInstrumentalTrack: boolean;
       function GetOverallVolume: single;
+      procedure ApplyVolumeNormalization(const Filename: IPath; Gain: single);
       procedure Rewind;
 
       procedure SetLoop(Enabled: boolean);
@@ -324,6 +325,10 @@ end;
 function TAudio_Dummy.HasInstrumentalTrack: boolean;
 begin
   Result := false;
+end;
+
+procedure TAudio_Dummy.ApplyVolumeNormalization(const Filename: IPath; Gain: single);
+begin
 end;
 
 function TAudio_Dummy.GetOverallVolume: single;

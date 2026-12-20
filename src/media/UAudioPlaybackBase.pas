@@ -62,6 +62,7 @@ type
       function OpenStreamBuffer(Buffer: TStream; Format: TAudioFormatInfo): TAudioPlaybackStream;
       function OpenDecodeStream(const Filename: IPath): TAudioDecodeStream;
       procedure UpdateStreamVolumes;
+      procedure SetNormalizationGain(Gain: single; FadeTime: real);
     public
       constructor Create(); virtual;
       function GetName: string; virtual; abstract;
@@ -97,6 +98,7 @@ type
       function GetVocalsBalance: single;
       function HasInstrumentalTrack: boolean;
       function GetOverallVolume: single;
+      procedure ApplyVolumeNormalization(const Filename: IPath; Gain: single);
 
       procedure Rewind;
       function  Finished: boolean;
@@ -143,7 +145,8 @@ type
 implementation
 
 uses
-  ULog;
+  ULog,
+  UVolumeNormalization;
 
 constructor TAudioPlaybackBase.Create();
 begin
@@ -192,7 +195,27 @@ begin
     KaraokeMusicStream.Volume := InstrumentalVolume;
 end;
 
+procedure TAudioPlaybackBase.SetNormalizationGain(Gain: single; FadeTime: real);
+begin
+  // the same gain for the song and its instrumental track keeps their balance
+  if assigned(MusicStream) then
+    MusicStream.SetNormalizationGain(Gain, FadeTime);
+  if assigned(KaraokeMusicStream) then
+    KaraokeMusicStream.SetNormalizationGain(Gain, FadeTime);
+end;
+
+procedure TAudioPlaybackBase.ApplyVolumeNormalization(const Filename: IPath; Gain: single);
+begin
+  if (Ini.VolumeNormalization <> 1) or not assigned(MusicStream) then
+    Exit;
+  if Filename.ToNative <> CurrentFileName then
+    Exit;
+  SetNormalizationGain(Gain, 1.0);
+end;
+
 function TAudioPlaybackBase.Open(const Filename: IPath; const FilenameKaraoke: IPath): boolean;
+var
+  NormalizationGain: single;
 begin
   // free old MusicStream
   FreeAndNil(MusicStream);
@@ -215,6 +238,16 @@ begin
   begin
     if (Ini.ReplayGain = 1) then
       KaraokeMusicStream.ReplayGainEnabled := true;
+  end;
+
+  // automatic volume normalization: use the measured loudness if it is
+  // known, otherwise measure it in the background and apply it when done
+  if (Ini.VolumeNormalization = 1) then
+  begin
+    if VolumeNormalizationLookup(Filename, NormalizationGain) then
+      SetNormalizationGain(NormalizationGain, 0)
+    else
+      VolumeNormalizationRequest(Filename);
   end;
 
   FOverallVolume := Ini.AudioVolume / 100;

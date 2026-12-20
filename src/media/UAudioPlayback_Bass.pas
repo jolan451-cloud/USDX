@@ -92,6 +92,7 @@ type
 
       function ReadData(Buffer: PByte; BufferSize: integer): integer;
       procedure SetReplayGainEnabled(RGEnabled: boolean); override;
+      procedure SetNormalizationGain(Gain: single; FadeTime: real); override;
 
       property EOF: boolean READ IsEOF;
   end;
@@ -239,6 +240,18 @@ procedure TBassPlaybackStream.SetReplayGainEnabled(RGEnabled: boolean);
 begin
   inherited;
   SetVolumeBASS();
+end;
+
+procedure TBassPlaybackStream.SetNormalizationGain(Gain: single; FadeTime: real);
+begin
+  RG := Gain;
+  self.RGEnabled := true;
+  // slide smoothly to the new level if the song is already playing
+  // (this also replaces a fade that might be running, with the same target)
+  if (FadeTime > 0) and (BASS_ChannelIsActive(Handle) = BASS_ACTIVE_PLAYING) then
+    BASS_ChannelSlideAttribute(Handle, BASS_ATTRIB_VOL, fVolume * ReplayGainAdjustment, Trunc(FadeTime * 1000))
+  else
+    SetVolumeBASS();
 end;
 
 constructor TBassPlaybackStream.Create();
