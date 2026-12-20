@@ -251,6 +251,7 @@ uses
 
   UMusic                    in 'base\UMusic.pas',
   UAudioPlaybackBase        in 'media\UAudioPlaybackBase.pas',
+  UVolumeNormalization      in 'media\UVolumeNormalization.pas',
 {$IF Defined(UsePortaudioPlayback) or Defined(UseSDLPlayback)}
   UFFT                      in 'lib\fft\UFFT.pas',
   UAudioPlayback_SoftMixer  in 'media\UAudioPlayback_SoftMixer.pas',

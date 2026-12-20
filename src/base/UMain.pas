@@ -85,6 +85,7 @@ uses
   UPathUtils,
   UPlaylist,
   UMusic,
+  UVolumeNormalization,
   URecord,
   UBeatTimer,
   UPlatform,
@@ -267,6 +268,7 @@ begin
     end;
 
     Log.LogStatus('Finalize Media', 'Finalization');
+    VolumeNormalizationFinalize();
     FinalizeMedia();
 
     FinalizeJoyStick;

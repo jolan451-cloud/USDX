@@ -347,6 +347,11 @@ type
       function GetReplayGainAdjustment(): single;
       procedure SetReplayGainEnabled(RGEnabled: boolean); virtual;
       function GetReplayGainEnabled(): boolean;
+      (**
+       * Sets the volume normalization gain (linear factor) of the stream,
+       * fading to the new volume in FadeTime seconds if the stream is playing.
+       *)
+      procedure SetNormalizationGain(Gain: single; FadeTime: real); virtual;
 
       property Status: TStreamStatus read GetStatus;
       property Volume: single read GetVolume write SetVolume;
@@ -479,6 +484,8 @@ type
       function HasInstrumentalTrack: boolean;
       function GetOverallVolume: single;
       procedure SetLoop(Enabled: boolean);
+      // called when the loudness of Filename has been measured
+      procedure ApplyVolumeNormalization(const Filename: IPath; Gain: single);
 
       procedure FadeIn(Time: real; TargetVolume: single);
       procedure Fade(Time: real; TargetVolume: single);
@@ -1487,6 +1494,12 @@ end;
 procedure TAudioPlaybackStream.SetReplayGainEnabled(RGEnabled: boolean);
 begin
   self.RGEnabled := RGEnabled;
+end;
+
+procedure TAudioPlaybackStream.SetNormalizationGain(Gain: single; FadeTime: real);
+begin
+  RG := Gain;
+  SetReplayGainEnabled(true);
 end;
 
 function TAudioPlaybackStream.GetStartTime(): real;
