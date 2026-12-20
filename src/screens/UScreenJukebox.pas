@@ -217,6 +217,10 @@ type
     StaticCover: integer;
     LyricHelper: TRGB;
 
+    // vocals volume changed with the mouse wheel during playback
+    VocalsVolumeWheelTick: cardinal; // time of the last wheel step (shows the volume on screen)
+    VocalsVolumeSavePending: boolean; // config.ini must be saved once the wheel stops
+
     constructor Create; override;
     destructor Destroy; override;
     procedure OnShow; override;
@@ -263,6 +267,10 @@ type
 
     procedure PageDown(N: integer);
     procedure PageUp(N: integer);
+
+    procedure ChangeVocalsVolumeByWheel(Delta: integer);
+    procedure SaveVocalsVolumeIfPending(Force: boolean);
+    procedure DrawVocalsVolume;
 
     procedure ChangeLyricPosition(N: integer);
     procedure ChangeVideoWidth(N: integer);
@@ -312,6 +320,12 @@ const
   MAX_TIME_SONGMENU = 3000; // msec
 
   MAX_TIME_SONGOPTIONS = 3000; // msec
+
+  // vocals volume with the mouse wheel
+  VOCALS_VOLUME_WHEEL_STEP = 5;    // percent per wheel step
+  VOCALS_VOLUME_SHOW_TIME  = 1500; // msec the volume stays on screen
+  VOCALS_VOLUME_FADE_TIME  = 500;  // msec
+  VOCALS_VOLUME_SAVE_DELAY = 2000; // msec without wheel before config.ini is saved
 
 procedure TScreenJukebox.DrawMoveLine();
 begin
@@ -739,6 +753,19 @@ begin
   if (ScreenJukeboxOptions.Visible) then
   begin
     Result := ScreenJukeboxOptions.ParseMouse(MouseButton, BtnDown, X, Y);
+    Exit;
+  end;
+
+  // mouse wheel while the song list is closed: change the vocals volume
+  // (wheel up = louder, wheel down = quieter). With the song list open,
+  // the wheel still scrolls the list.
+  if BtnDown and (not SongListVisible) and
+     ((MouseButton = SDL_BUTTON_WHEELUP) or (MouseButton = SDL_BUTTON_WHEELDOWN)) then
+  begin
+    if (MouseButton = SDL_BUTTON_WHEELUP) then
+      ChangeVocalsVolumeByWheel(VOCALS_VOLUME_WHEEL_STEP)
+    else
+      ChangeVocalsVolumeByWheel(-VOCALS_VOLUME_WHEEL_STEP);
     Exit;
   end;
 
@@ -2243,6 +2270,7 @@ procedure TScreenJukebox.OnHide;
 begin
   NowPlayingClear;
   SoireeClearReactions;
+  SaveVocalsVolumeIfPending(true);
   FreeAndNil(Tex_Background);
   if fShowWebcam then
         begin
@@ -2431,6 +2459,10 @@ begin
 
   DrawSongInfo;
 
+  if (ScreenAct = 1) then
+    DrawVocalsVolume;
+  SaveVocalsVolumeIfPending(false);
+
   // for move song
   if (Button[SongDescriptionClone].Visible) then
   begin
@@ -2588,6 +2620,73 @@ begin
       JukeboxVisibleSongs[High(JukeboxVisibleSongs)] := ID;
     end;
   end;
+end;
+
+procedure TScreenJukebox.ChangeVocalsVolumeByWheel(Delta: integer);
+var
+  NewVolume: integer;
+begin
+  // keep the volume on the 5 % steps of the options slide
+  NewVolume := EnsureRange(Round(Ini.VocalsVolume / VOCALS_VOLUME_WHEEL_STEP) * VOCALS_VOLUME_WHEEL_STEP + Delta, 0, 100);
+  if (NewVolume <> Ini.VocalsVolume) then
+  begin
+    SetVocalsVolumePercent(NewVolume);
+    VocalsVolumeSavePending := true;
+  end;
+  VocalsVolumeWheelTick := SDL_GetTicks();
+end;
+
+procedure TScreenJukebox.SaveVocalsVolumeIfPending(Force: boolean);
+begin
+  // save once the wheel has stopped, not at every step
+  if VocalsVolumeSavePending and
+     (Force or (SDL_GetTicks() - VocalsVolumeWheelTick > VOCALS_VOLUME_SAVE_DELAY)) then
+  begin
+    VocalsVolumeSavePending := false;
+    Ini.Save;
+  end;
+end;
+
+procedure TScreenJukebox.DrawVocalsVolume;
+const
+  BoxW = 300;
+  BoxH = 56;
+  BarH = 8;
+var
+  Elapsed: cardinal;
+  Alpha:   real;
+  BoxX, BoxY: real;
+  Caption: UTF8String;
+begin
+  if (VocalsVolumeWheelTick = 0) then
+    Exit;
+
+  Elapsed := SDL_GetTicks() - VocalsVolumeWheelTick;
+  if (Elapsed >= VOCALS_VOLUME_SHOW_TIME + VOCALS_VOLUME_FADE_TIME) then
+    Exit;
+
+  if (Elapsed <= VOCALS_VOLUME_SHOW_TIME) then
+    Alpha := 1
+  else
+    Alpha := 1 - (Elapsed - VOCALS_VOLUME_SHOW_TIME) / VOCALS_VOLUME_FADE_TIME;
+
+  BoxX := (RenderW - BoxW) / 2;
+  BoxY := 40;
+
+  Renderer.Blend := true;
+  Renderer.DrawQuad(BoxX, BoxY, 0, BoxW, BoxH, 0, 0, 0, 0.6 * Alpha);
+  // volume bar
+  Renderer.DrawQuad(BoxX + 15, BoxY + BoxH - BarH - 10, 0, BoxW - 30, BarH, 0.3, 0.3, 0.3, Alpha);
+  Renderer.DrawQuad(BoxX + 15, BoxY + BoxH - BarH - 10, 0, (BoxW - 30) * Ini.VocalsVolume / 100, BarH, 1, 1, 1, Alpha);
+
+  Caption := Language.Translate('JUKEBOX_SONGOPTIONS_VOCALS_VOLUME') + ' : ' + IntToStr(Ini.VocalsVolume) + ' %';
+  SetFontFamily(0);
+  SetFontStyle(ftBold);
+  SetFontItalic(false);
+  SetFontSize(24);
+  SetFontColor(1, 1, 1, Alpha);
+  SetFontPos(BoxX + (BoxW - TextWidth(Caption)) / 2, BoxY + 4);
+  PrintText(Caption);
 end;
 
 procedure TScreenJukebox.DrawSongInfo();
