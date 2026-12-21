@@ -1309,14 +1309,16 @@ begin
     fCurrentVideo.Position := CurrentSong.VideoGAP + CurrentSong.Start + Time;
 
   // correct lyric timer
-  LyricsState.StartTime := CurrentSong.GAP + Time;
+  // (StartTime is the song gap in milliseconds: it must not change with the
+  // new position, otherwise the lyrics run late by the jump time in ms)
+  LyricsState.StartTime := CurrentSong.GAP;
   LyricsState.SetCurrentTime(Time);
 
-  // main text
-  Lyrics.Clear();
-  if (DuetActive) then
-    LyricsDuet.Clear(CurrentSong.BPM);
-
+  // empty the lyrics queues and fill them again for the new position right
+  // away, so that the lyrics also follow the jump while the song is paused
+  Lyrics.Clear(CurrentSong.BPM);
+  LyricsDuet.Clear(CurrentSong.BPM);
+  SingJukebox(Self);
 end;
 
 
