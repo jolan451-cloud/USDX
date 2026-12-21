@@ -1337,8 +1337,24 @@ begin
 
   AudioPlayback.Position := Time;
 
+  // Time is already the position in the song file (#START is included),
+  // so the video must not add CurrentSong.Start again
   if (Assigned(fCurrentVideo)) then
-    fCurrentVideo.Position := CurrentSong.VideoGAP + CurrentSong.Start + Time;
+  begin
+    fCurrentVideo.Position := CurrentSong.VideoGAP + Time;
+
+    // a paused video does not load new frames: show the frame of the new
+    // position now, otherwise the old picture stays until play is pressed
+    if (Paused) and (not fShowVisualization) then
+    begin
+      fCurrentVideo.Pause; // the video pause is a toggle: resume...
+      try
+        fCurrentVideo.GetFrame(CurrentSong.VideoGAP + Time);
+      except
+      end;
+      fCurrentVideo.Pause; // ...and pause again
+    end;
+  end;
 
   // correct lyric timer
   // (StartTime is the song gap in milliseconds: it must not change with the
@@ -1533,7 +1549,7 @@ begin
           begin
             AudioPlayback.SetPosition(CurrentSong.gap / 1000.0 - 5.0);
               if (Assigned(fCurrentVideo)) then
-                 fCurrentVideo.Position := CurrentSong.VideoGAP + CurrentSong.Start + (CurrentSong.gap / 1000.0 - 5.0);
+                 fCurrentVideo.Position := CurrentSong.VideoGAP + (CurrentSong.gap / 1000.0 - 5.0);
           end;
           Exit;
         end;
