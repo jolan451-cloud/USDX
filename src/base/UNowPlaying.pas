@@ -58,6 +58,9 @@ procedure NowPlayingSet(Song: TSong; const Mode: UTF8String);
 procedure NowPlayingSetJukebox(Song: TSong; const State: TNowPlayingJukebox);
 procedure NowPlayingClear;
 
+{ S as a JSON string, with its quotes }
+function JsonStr(const S: UTF8String): UTF8String;
+
 implementation
 
 uses
