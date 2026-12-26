@@ -213,6 +213,7 @@ uses
   UPathUtils,
   USong,
   UUnicodeUtils,
+  UEveningHistory,
   UWebcam,
   UWebSDK,
   Classes,
@@ -1087,6 +1088,9 @@ begin
     SongError();
     Exit;
   end;
+
+  // the smart shuffle of the jukebox does not play it again this evening
+  EveningMarkPlayed(CurrentSong.ArtistASCII, CurrentSong.TitleASCII);
 
   if ScreenSong.Mode = smMedley then
   begin
