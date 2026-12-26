@@ -182,8 +182,7 @@ type
     procedure PlayMusicAnnounced(ID: integer);
     procedure UpdateUpNext;
     procedure DrawUpNext;
-    procedure DrawLyricsCountdown;
-    function GetTimeToFirstLyric: real;
+    procedure DrawNextSongCountdown;
 
   public
     UpNextActive: boolean; // the announcement is on screen, the song waits
@@ -262,6 +261,7 @@ type
 
     procedure DeleteSong(Id: integer);
     procedure FilterSongList(Filter: UTF8String);
+    procedure EndSongSearch(Selected: integer = -1);
     procedure GoToSongList(UpperLetter: UCS4Char);
     procedure SongListSort(Order: integer);
     procedure Sort(Order: integer);
@@ -346,8 +346,8 @@ const
   VOCALS_VOLUME_SHOW_TIME  = 1500; // msec the volume stays on screen
   VOCALS_VOLUME_FADE_TIME  = 500;  // msec
   VOCALS_VOLUME_SAVE_DELAY = 2000; // msec without wheel before config.ini is saved
-  // the countdown over the video is shown for the last seconds before the first lyrics
-  LYRICS_COUNTDOWN_TIME = 10; // sec
+  // the next song is announced over the video for the last seconds of a song
+  NEXT_SONG_COUNTDOWN_TIME = 5; // sec
 
 procedure TScreenJukebox.DrawMoveLine();
 begin
@@ -610,6 +610,48 @@ begin
 end;
 
 
+{ Ends the search and shows the whole list again. Otherwise "previous" and
+  "next" only know the songs that were found, and the space bar goes to the
+  search field. Selected: entry of the found songs to select in the whole list
+  (-1: the current song). }
+procedure TScreenJukebox.EndSongSearch(Selected: integer);
+var
+  I, SongID: integer;
+begin
+  if (FindSongList) then
+  begin
+    FindSongList := false;
+    Button[JukeboxFindSong].SetSelect(false);
+    Button[JukeboxFindSong].Text[0].Selected := false;
+    SetTextInput(false);
+  end;
+
+  if (Filter = '') then
+    Exit;
+
+  SongID := CurrentSongID;
+  if (Selected >= 0) and (Selected <= High(JukeboxVisibleSongs)) then
+    SongID := JukeboxVisibleSongs[Selected];
+
+  Filter := '';
+  Button[JukeboxFindSong].Text[0].Text := '';
+  FilterSongList('');
+
+  for I := 0 to High(JukeboxVisibleSongs) do
+  begin
+    if (JukeboxVisibleSongs[I] = CurrentSongID) then
+      CurrentSongList := I;
+
+    if (JukeboxVisibleSongs[I] = SongID) then
+    begin
+      // the selected song is on the page of the list that is shown
+      ActualInteraction := I;
+      ListMin := Max(0, Min(I, High(JukeboxVisibleSongs) - 9));
+      Interaction := I - ListMin;
+    end;
+  end;
+end;
+
 procedure TScreenJukebox.DeleteSong(Id: integer);
 var
   ALength: Cardinal;
@@ -771,6 +813,7 @@ begin
     Display.CheckOK := false;
 
     ScreenJukebox.RepeatSongList := false;
+    ScreenJukebox.EndSongSearch;
 
     ScreenJukebox.CurrentSongList := High(ScreenJukebox.JukeboxVisibleSongs);
 
@@ -1854,7 +1897,8 @@ begin
 
         SDLK_SPACE:
         begin
-          if not (FindSongList) then
+          // also used by the play/pause button of the song menu
+          if not (FindSongList and SongListVisible) then
             Pause;
         end;
 
@@ -1892,6 +1936,8 @@ begin
             begin
               FilterSongList('');
             end;
+            // go on with the whole list after a song found with the search
+            EndSongSearch(ActualInteraction);
             CurrentSongList := ActualInteraction - 1;
             Finish;
             PlayMusic(CurrentSongList, True);
@@ -2461,27 +2507,6 @@ begin
     StartUpNextSong;
 end;
 
-// seconds until the first note of the song (of both singers for a duet),
-// including the rest of the announcement
-function TScreenJukebox.GetTimeToFirstLyric: real;
-var
-  I, FirstBeat: integer;
-begin
-  FirstBeat := High(integer);
-  for I := 0 to High(CurrentSong.Tracks) do
-    if (Length(CurrentSong.Tracks[I].Lines) > 0) and
-       (Length(CurrentSong.Tracks[I].Lines[0].Notes) > 0) then
-      FirstBeat := Min(FirstBeat, CurrentSong.Tracks[I].Lines[0].Notes[0].StartBeat);
-
-  if (FirstBeat = High(integer)) then
-    Result := 0
-  else
-    Result := GetTimeFromBeat(FirstBeat) - LyricsState.GetCurrentTime();
-
-  if (UpNextActive) then
-    Result := Result + UpNextRemaining / 1000;
-end;
-
 // prints a centered line, made smaller if it is wider than the screen
 procedure PrintCentered(const Line: UTF8String; Y, Size, R, G, B: real);
 const
@@ -2543,8 +2568,6 @@ begin
 
   if (Paused) then
     Line := Language.Translate('JUKEBOX_UPNEXT_PAUSED')
-  else if (ShowLyrics) then
-    Line := Format(Language.Translate('JUKEBOX_UPNEXT_LYRICS_IN'), [Max(0, Ceil(GetTimeToFirstLyric))])
   else
     Line := Format(Language.Translate('JUKEBOX_UPNEXT_START_IN'), [Max(0, Ceil(UpNextRemaining / 1000))]);
   PrintCentered(Line, 470, 36, 1, 0.8, 0.2);
@@ -2557,19 +2580,19 @@ begin
   PrintCentered(Language.Translate('JUKEBOX_UPNEXT_HINT'), 545, 18, 0.6, 0.6, 0.6);
 end;
 
-procedure TScreenJukebox.DrawLyricsCountdown;
+procedure TScreenJukebox.DrawNextSongCountdown;
 const
-  BOX_WIDTH = 330;
-  BOX_HEIGHT = 130;
-  BOX_Y = 215;
+  BOX_WIDTH = 480;
+  BOX_HEIGHT = 56;
+  BOX_Y = 250;
 var
   Seconds: real;
 begin
-  if (Ini.JukeboxUpNext = 0) or (not ShowLyrics) or (SongListVisible) then
+  if (SongListVisible) or (not HasNextSong) then
     Exit;
 
-  Seconds := GetTimeToFirstLyric;
-  if (Seconds <= 0) or (Seconds > LYRICS_COUNTDOWN_TIME) then
+  Seconds := LyricsState.TotalTime - LyricsState.GetCurrentTime();
+  if (Seconds <= 0) or (Seconds > NEXT_SONG_COUNTDOWN_TIME) then
     Exit;
 
   Renderer.Blend := true;
@@ -2579,8 +2602,10 @@ begin
   SetFontFamily(0);
   SetFontStyle(ftBold);
   SetFontItalic(false);
-  PrintCentered(Language.Translate('JUKEBOX_UPNEXT_COUNTDOWN'), BOX_Y + 8, 26, 1, 1, 1);
-  PrintCentered(IntToStr(Ceil(Seconds)), BOX_Y + 38, 84, 1, 0.8, 0.2);
+  if (Ceil(Seconds) = 1) then
+    PrintCentered(Language.Translate('JUKEBOX_NEXT_SONG_IN_1'), BOX_Y + 11, 30, 1, 0.8, 0.2)
+  else
+    PrintCentered(Format(Language.Translate('JUKEBOX_NEXT_SONG_IN'), [Ceil(Seconds)]), BOX_Y + 11, 30, 1, 0.8, 0.2);
 end;
 
 procedure TScreenJukebox.OnHide;
@@ -2630,8 +2655,11 @@ end;
 
 function TScreenJukebox.HasNextSong: boolean;
 begin
-  Result := (Length(JukeboxVisibleSongs) > 0) and
-            (RepeatSongList or (CurrentSongList < High(JukeboxVisibleSongs)));
+  if (Filter <> '') then // Finish goes back to the whole list
+    Result := (Length(JukeboxSongsList) > 1)
+  else
+    Result := (Length(JukeboxVisibleSongs) > 0) and
+              (RepeatSongList or (CurrentSongList < High(JukeboxVisibleSongs)));
 end;
 
 // pause, play, next song and vocals volume sent by the remote control page
@@ -2707,7 +2735,13 @@ var
   VideoFrameTime: Extended;
 begin
   if (ScreenAct = 1) then
+  begin
+    // the search ends when the song list closes
+    if (not SongListVisible) and (FindSongList or (Filter <> '')) then
+      EndSongSearch;
+
     RunRemoteCommands;
+  end;
 
   // keep en-cours.json (current song + upcoming songs) in step with the list
   if (SDL_GetTicks() - LastNowPlayingTick > 2000) then
@@ -2793,7 +2827,7 @@ begin
   begin
     SingDrawJukebox;
     if (ShowFinish) then
-      DrawLyricsCountdown;
+      DrawNextSongCountdown;
   end;
 
   // check for music finish
@@ -2894,6 +2928,10 @@ var
   I: integer;
 begin
   UpNextActive := false;
+  // the next song comes from the whole list, not from the found songs
+  if (Filter <> '') then
+    EndSongSearch;
+
   AudioInput.CaptureStop;
   AudioPlayback.Stop;
   AudioPlayback.SetSyncSource(nil);
@@ -3449,7 +3487,7 @@ begin
 
         if (Max > -1) then
         begin
-          if (JukeboxVisibleSongs[I + ListMin] = CurrentSongID) and (not Button[SongDescription[I]].Selected) then
+          if (I <= Max) and (JukeboxVisibleSongs[I + ListMin] = CurrentSongID) and (not Button[SongDescription[I]].Selected) then
           begin
             Button[SongDescription[I]].Text[0].ColR := SelectColR;
             Button[SongDescription[I]].Text[0].ColG := SelectColG;
