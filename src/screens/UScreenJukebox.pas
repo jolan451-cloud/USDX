@@ -264,6 +264,7 @@ type
     procedure ChangeSongPosition(Start, Final: integer);
     procedure ChangeOrderList();
     procedure RandomList();
+    procedure PrepareNextRandomSong();
 
     procedure PageDown(N: integer);
     procedure PageUp(N: integer);
@@ -289,6 +290,7 @@ uses
   UBeatTimer,
   UDisplay,
   UDraw,
+  UEveningHistory,
   UGraphic,
   UHelp,
   ULanguage,
@@ -575,6 +577,10 @@ begin
       SetLength(JukeboxVisibleSongs, Length(JukeboxVisibleSongs) + 1);
       JukeboxVisibleSongs[High(JukeboxVisibleSongs)] := JukeboxSongsList[I];
     end;
+
+    // back to the whole list: it must be random again
+    if (RandomMode) then
+      RandomList();
   end;
 
   ActualInteraction := 0;
@@ -1256,10 +1262,16 @@ begin
   end;
 end;
 
+{ Smart shuffle: the current song goes to the top of the list, then the songs
+  not played yet this evening, then the others, without two songs of the same
+  artist in a row. }
 procedure TScreenJukebox.RandomList();
 var
-  I, RValueI, RValueE: integer;
-  tmp: integer;
+  I: integer;
+  Songs: TShuffleSongs;
+  Order: TIntegerArray;
+  PrevArtist: UTF8String;
+  CurrentVisible: boolean;
 begin
   LastTick := SDL_GetTicks();
 
@@ -1269,23 +1281,98 @@ begin
   RandomMode := true;
   OrderMode := false;
 
-  for I := 0 to High(JukeboxVisibleSongs) * 2 do
+  if (Length(JukeboxVisibleSongs) = 0) then
+    Exit;
+
+  PrevArtist := '';
+  if (CurrentSongID >= 0) and (CurrentSongID <= High(CatSongs.Song)) then
+    PrevArtist := CatSongs.Song[CurrentSongID].ArtistASCII;
+
+  // the current song may be hidden by the search
+  CurrentVisible := false;
+  SetLength(Songs, 0);
+  for I := 0 to High(JukeboxVisibleSongs) do
   begin
-    RValueI := RandomRange(0, High(JukeboxVisibleSongs) + 1);
-    RValueE := RandomRange(0, High(JukeboxVisibleSongs) + 1);
-
-    tmp := JukeboxVisibleSongs[RValueI];
-    JukeboxVisibleSongs[RValueI] := JukeboxVisibleSongs[RValueE];
-    JukeboxVisibleSongs[RValueE] := tmp;
-
-    if (RValueI = CurrentSongList) then
-      CurrentSongList := RValueE
+    if (JukeboxVisibleSongs[I] = CurrentSongID) then
+      CurrentVisible := true
     else
     begin
-      if (RValueE = CurrentSongList) then
-        CurrentSongList := RValueI;
+      SetLength(Songs, Length(Songs) + 1);
+      with CatSongs.Song[JukeboxVisibleSongs[I]] do
+      begin
+        Songs[High(Songs)].ID := JukeboxVisibleSongs[I];
+        Songs[High(Songs)].Artist := ArtistASCII;
+        Songs[High(Songs)].Played := EveningIsPlayed(ArtistASCII, TitleASCII);
+      end;
     end;
   end;
+
+  Order := SmartShuffle(Songs, PrevArtist);
+
+  if (CurrentVisible) then
+  begin
+    JukeboxVisibleSongs[0] := CurrentSongID;
+    CurrentSongList := 0;
+  end
+  else
+    CurrentSongList := -1; // the next song is the first one of the list
+
+  for I := 0 to High(Order) do
+    JukeboxVisibleSongs[CurrentSongList + 1 + I] := Order[I];
+end;
+
+{ Random mode, called when a song starts: makes sure that the song after the
+  current one was not played yet this evening and is not of the same artist.
+  Otherwise a better one is moved there. This is needed when the user picks a
+  song in the middle of the list, so the songs before it are searched too. }
+procedure TScreenJukebox.PrepareNextRandomSong();
+var
+  I, Step, Best, BestScore, Score, Song: integer;
+begin
+  if (not RandomMode) or (CurrentSongList < 0) or
+     (CurrentSongList > High(JukeboxVisibleSongs)) then
+    Exit;
+
+  Best := -1;
+  BestScore := 0;
+  for Step := 1 to High(JukeboxVisibleSongs) do
+  begin
+    I := (CurrentSongList + Step) mod Length(JukeboxVisibleSongs);
+    Song := JukeboxVisibleSongs[I];
+
+    Score := 0;
+    if (not EveningIsPlayed(CatSongs.Song[Song].ArtistASCII, CatSongs.Song[Song].TitleASCII)) then
+      Score := 2
+    else if (I < CurrentSongList) then
+      Continue; // never go back to songs already played
+    if (not SameArtist(CatSongs.Song[Song].ArtistASCII, CurrentSong.ArtistASCII)) then
+      Inc(Score);
+
+    if (Score > BestScore) then
+    begin
+      Best := I;
+      BestScore := Score;
+      if (Score = 3) then
+        Break;
+    end;
+  end;
+
+  if (Best < 0) then
+    Exit;
+
+  Song := JukeboxVisibleSongs[Best];
+  if (Best > CurrentSongList) then
+  begin
+    for I := Best downto CurrentSongList + 2 do
+      JukeboxVisibleSongs[I] := JukeboxVisibleSongs[I - 1];
+  end
+  else
+  begin
+    for I := Best to CurrentSongList - 1 do
+      JukeboxVisibleSongs[I] := JukeboxVisibleSongs[I + 1];
+    Dec(CurrentSongList);
+  end;
+  JukeboxVisibleSongs[CurrentSongList + 1] := Song;
 end;
 
 procedure TScreenJukebox.ChangeOrderList();
@@ -1997,6 +2084,8 @@ begin
       fCurrentVideo.Pause;
 
     Paused := false;
+
+    EveningMarkPlayed(CurrentSong.ArtistASCII, CurrentSong.TitleASCII);
   end;
 
   Button[JukeboxSongMenuPlayPause].SetSelect(Paused);
@@ -2547,6 +2636,8 @@ begin
 end;
 
 procedure TScreenJukebox.Finish;
+var
+  I: integer;
 begin
   AudioInput.CaptureStop;
   AudioPlayback.Stop;
@@ -2569,7 +2660,18 @@ begin
     if (RepeatSongList) then
     begin
       // resyart playlist
-      CurrentSongList := 0;
+      if (RandomMode) then
+      begin
+        // new round: all songs may be played again, in another order
+        for I := 0 to High(JukeboxVisibleSongs) do
+          with CatSongs.Song[JukeboxVisibleSongs[I]] do
+            EveningForget(ArtistASCII, TitleASCII);
+        RandomList();
+        // the song that just finished is at the top: start with the next one
+        CurrentSongList := Min(CurrentSongList + 1, High(JukeboxVisibleSongs));
+      end
+      else
+        CurrentSongList := 0;
       CatSongs.Selected := JukeboxVisibleSongs[CurrentSongList];
       PlayMusic(CurrentSongList, false);
     end
@@ -2796,6 +2898,10 @@ begin
 
   fTimebarMode := TTimebarMode(Ini.JukeboxTimebarMode);
 
+  // a song loaded paused counts as played once the user starts it (see Pause)
+  if (not StartPaused) then
+    EveningMarkPlayed(CurrentSong.ArtistASCII, CurrentSong.TitleASCII);
+
   // FIXME: bad style, put the try-except into loadsong() and not here
   try
     success := CurrentSong.Analyse and CurrentSong.LoadSong(false);
@@ -2971,6 +3077,8 @@ begin
   Button[JukeboxPlayPause].Visible := true;
 
   CurrentSongID := JukeboxVisibleSongs[CurrentSongList];
+
+  PrepareNextRandomSong();
 
   if (not SongListVisibleFix) then
     SongListVisible := ShowList;
