@@ -210,6 +210,7 @@ uses
   UPlaylist         in 'base\UPlaylist.pas',
   UNowPlaying       in 'base\UNowPlaying.pas',
   USoiree           in 'base\USoiree.pas',
+  UReviewMarks      in 'base\UReviewMarks.pas',
   UCommandLine      in 'base\UCommandLine.pas',
   URingBuffer       in 'base\URingBuffer.pas',
   UEveningHistory   in 'base\UEveningHistory.pas',
