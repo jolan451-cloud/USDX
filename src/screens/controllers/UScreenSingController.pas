@@ -210,6 +210,8 @@ uses
   UNote,
   URecord,
   UParty,
+  UNowPlaying,
+  USoiree,
   UPathUtils,
   USong,
   UUnicodeUtils,
@@ -1059,6 +1061,7 @@ begin
   end;
 
   CurrentSong := CatSongs.Song[CatSongs.Selected];
+  NowPlayingSet(CurrentSong, 'chant');
   if (not Assigned(AudioPlayback)) or (AudioPlayback.Length = 0) or (CurrentSong.Path.Append(CurrentSong.Audio).ToNative <> AudioPlayback.GetFileName) then
   begin
     if (not Assigned(CurrentSong.Karaoke)) or (CurrentSong.Karaoke = PATH_NONE) then
@@ -1384,6 +1387,9 @@ end;
 
 procedure TScreenSingController.OnHide;
 begin
+  NowPlayingClear;
+  SoireeClearReactions;
+
   // close video files
   fVideoClip := nil;
   fCurrentVideo := nil;
@@ -1588,6 +1594,7 @@ begin
   Text[screenSingViewRef.TextP6DuetSixP].Visible   := V6DuetSixP and ScreenSing.Settings.AvatarsVisible;
 
   Result := screenSingViewRef.Draw();
+  SoireeDrawReactions;
 end;
 
 function TScreenSingController.FinishedMusic: boolean;

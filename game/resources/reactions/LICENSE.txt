@@ -1,0 +1,3 @@
+Images des reactions : Twemoji (https://github.com/jdecked/twemoji)
+Copyright Twitter, Inc. et autres contributeurs, licence CC-BY 4.0
+(https://creativecommons.org/licenses/by/4.0/).
