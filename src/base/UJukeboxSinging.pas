@@ -58,6 +58,7 @@ type
       fEmptyLines:   array[0..JUKEBOX_SINGERS-1] of integer; // lines without points
       fOldPlayersPlay: integer;
       fRowTop, fRowHeight: array[0..JUKEBOX_SINGERS-1] of real; // last layout
+      fNotesRight:   real; // right end of the notes in the last frame
       fNotesShown:   array[0..JUKEBOX_SINGERS-1] of boolean; // in the last frame
       fMessage:      UTF8String;
       fMessageTick:  cardinal;
@@ -446,13 +447,15 @@ begin
 
   if (Ini.JukeboxNotes = 1) then
   begin
-    // the stars belong to the previous place of the notes
-    if (Changed) then
-      GoldenRec.KillAll;
-
     Right := AREA_RIGHT;
     if (Ini.JukeboxScore = 1) then
       Right := Right - SCORE_W - ROW_MARGIN;
+
+    // the stars belong to the previous place of the notes, which also get
+    // narrower or wider when the score is switched on or off
+    if (Changed) or (fNotesRight <> Right) then
+      GoldenRec.KillAll;
+    fNotesRight := Right;
 
     for Singer := 0 to JUKEBOX_SINGERS - 1 do
     begin
