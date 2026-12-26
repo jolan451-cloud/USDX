@@ -182,7 +182,6 @@ type
     procedure PlayMusicAnnounced(ID: integer);
     procedure UpdateUpNext;
     procedure DrawUpNext;
-    procedure DrawNextSongCountdown;
 
   public
     UpNextActive: boolean; // the announcement is on screen, the song waits
@@ -346,8 +345,6 @@ const
   VOCALS_VOLUME_SHOW_TIME  = 1500; // msec the volume stays on screen
   VOCALS_VOLUME_FADE_TIME  = 500;  // msec
   VOCALS_VOLUME_SAVE_DELAY = 2000; // msec without wheel before config.ini is saved
-  // the next song is announced over the video for the last seconds of a song
-  NEXT_SONG_COUNTDOWN_TIME = 5; // sec
 
 procedure TScreenJukebox.DrawMoveLine();
 begin
@@ -2662,34 +2659,6 @@ begin
   PrintCentered(Language.Translate('JUKEBOX_UPNEXT_HINT'), 545, 18, 0.6, 0.6, 0.6);
 end;
 
-procedure TScreenJukebox.DrawNextSongCountdown;
-const
-  BOX_WIDTH = 480;
-  BOX_HEIGHT = 56;
-  BOX_Y = 250;
-var
-  Seconds: real;
-begin
-  if (SongListVisible) or (not HasNextSong) then
-    Exit;
-
-  Seconds := LyricsState.TotalTime - LyricsState.GetCurrentTime();
-  if (Seconds <= 0) or (Seconds > NEXT_SONG_COUNTDOWN_TIME) then
-    Exit;
-
-  Renderer.Blend := true;
-  Renderer.DrawQuad((RenderW - BOX_WIDTH) / 2, BOX_Y, 0, BOX_WIDTH, BOX_HEIGHT, 0, 0, 0, 0.6);
-
-  ResetFont;
-  SetFontFamily(0);
-  SetFontStyle(ftBold);
-  SetFontItalic(false);
-  if (Ceil(Seconds) = 1) then
-    PrintCentered(Language.Translate('JUKEBOX_NEXT_SONG_IN_1'), BOX_Y + 11, 30, 1, 0.8, 0.2)
-  else
-    PrintCentered(Format(Language.Translate('JUKEBOX_NEXT_SONG_IN'), [Ceil(Seconds)]), BOX_Y + 11, 30, 1, 0.8, 0.2);
-end;
-
 procedure TScreenJukebox.OnHide;
 begin
   NowPlayingClear;
@@ -2903,11 +2872,7 @@ begin
   if (UpNextActive) then
     DrawUpNext
   else
-  begin
     SingDrawJukebox;
-    if (ShowFinish) then
-      DrawNextSongCountdown;
-  end;
 
   // check for music finish
   //Log.LogError('Check for music finish: ' + BoolToStr(Music.Finished) + ' ' + FloatToStr(LyricsState.CurrentTime*1000) + ' ' + IntToStr(CurrentSong.Finish));

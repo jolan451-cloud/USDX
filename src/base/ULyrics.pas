@@ -40,6 +40,10 @@ uses
   UThemes,
   UMusic;
 
+const
+  // the jukebox shows a line at the earliest this long before it is sung
+  JUKEBOX_LYRICS_LEAD_TIME = 10; // sec
+
 type
   TLyricsEffect = (lfxSimple, lfxZoom, lfxSlide, lfxBall, lfxShift);
   
@@ -99,6 +103,8 @@ type
       procedure DrawLyricsWords(LyricLine: TLyricLine; X, Y: real; StartWord, EndWord: integer);
       procedure DrawLyricsLine(X, W, Y, H: real; Line: TLyricLine; Beat: real);
       procedure DrawBall(XBall, YBall, Alpha: real);
+      // true if the line is sung more than JUKEBOX_LYRICS_LEAD_TIME after Beat (jukebox only)
+      function IsLineFarAhead(Line: TLyricLine; Beat: real): boolean;
 
     public
       // positions, line specific settings
@@ -647,6 +653,13 @@ end;
 {**
  * Draws one LyricLine
  *}
+function TLyricEngine.IsLineFarAhead(Line: TLyricLine; Beat: real): boolean;
+begin
+  Result := (Display.CurrentScreen = @ScreenJukebox) and (BPM > 0) and
+            (Length(Line.Words) > 0) and
+            ((Line.StartNote - Beat) * 60 / BPM > JUKEBOX_LYRICS_LEAD_TIME);
+end;
+
 procedure TLyricEngine.DrawLyricsLine(X, W, Y, H: real; Line: TLyricLine; Beat: real);
 var
   CurWord:        PLyricWord;     // current word
@@ -669,6 +682,10 @@ var
 begin
   // do not draw empty lines
   if (Length(Line.Words) = 0) then
+    Exit;
+
+  // do not announce a line long before it is sung
+  if IsLineFarAhead(Line, Beat) then
     Exit;
 
   // set font size and style
@@ -779,25 +796,19 @@ begin
     if (Progress <= 0) then
       Progress := 0;
 
-    // last word of this line finished, but this line did not hide -> fade out
-    if (Display.CurrentScreen <> @ScreenJukebox)
-      and (Display.CurrentScreen <> @ScreenOptionsJukebox) then
-    begin
-      if Line.LastLine and
+    // opacity chosen in the options (jukebox only)
+    if (Display.CurrentScreen = @ScreenOptionsJukebox) then
+      Alpha := ILyricsAlphaVals[Ini.JukeboxAlpha]
+    else if (Display.CurrentScreen = @ScreenJukebox) then
+      Alpha := ScreenJukebox.LyricsAlpha;
+
+    // last word of this line finished, but this line did not hide -> fade out.
+    // The jukebox also does this if the next line is sung much later.
+    if (Display.CurrentScreen <> @ScreenOptionsJukebox) and
+       (Line.LastLine or
+        ((Line = UpperLine) and IsLineFarAhead(LowerLine, LastWord.Start + LastWord.Length))) and
        (Beat > LastWord.Start + LastWord.Length) then
-      begin
-        Alpha := 1 - (Beat - (LastWord.Start + LastWord.Length)) / 15;
-        if (Alpha < 0) then
-          Alpha := 0;
-      end
-    end
-    else
-    begin
-      if (Display.CurrentScreen = @ScreenOptionsJukebox) then
-        Alpha := ILyricsAlphaVals[Ini.JukeboxAlpha]
-      else
-        Alpha := ScreenJukebox.LyricsAlpha;
-    end;
+      Alpha := Alpha * Max(0, 1 - (Beat - (LastWord.Start + LastWord.Length)) / 15);
 
     // outline color
     SetOutlineColor(OutlineColor_act.R, OutlineColor_act.G, OutlineColor_act.B, Alpha);

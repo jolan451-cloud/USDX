@@ -1132,6 +1132,11 @@ begin
     // beats from current beat to the first note of the line
     BarMoveDelta := FirstNoteBeat - LyricsState.MidBeat;
 
+    // the line itself is not shown yet
+    if (CurrentSong.BPM > 0) and
+       (BarMoveDelta * 60 / CurrentSong.BPM > JUKEBOX_LYRICS_LEAD_TIME) then
+      Exit;
+
     if (FirstNoteDelta > 8) and  // if the wait-time is large enough
        (BarMoveDelta > 0) then   // and the first note of the line is not reached
     begin
