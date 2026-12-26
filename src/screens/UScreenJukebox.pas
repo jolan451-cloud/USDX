@@ -404,10 +404,10 @@ const
   SIDE_BUTTON_SINGER = 3; // singer 1, then singer 2
   SIDE_BUTTON_COUNT  = SIDE_BUTTON_SINGER + JUKEBOX_SINGERS;
   SIDE_BUTTON_X      = 685;
-  SIDE_BUTTON_Y      = 226; // between the notes of both singers
+  SIDE_BUTTON_Y      = 202; // all of them fit between the notes of both singers
   SIDE_BUTTON_W      = 100;
-  SIDE_BUTTON_H      = 36;
-  SIDE_BUTTON_STEP   = 44;
+  SIDE_BUTTON_H      = 33;
+  SIDE_BUTTON_STEP   = 37;
   // the buttons of the singers have the name of their color
   SIDE_BUTTON_CAPTION: array[0..2] of UTF8String =
     ('JUKEBOX_BUTTON_REVIEW', 'JUKEBOX_BUTTON_NOTES', 'JUKEBOX_BUTTON_SCORE');
@@ -4270,7 +4270,7 @@ begin
     SetFontSize(TEXT_SIZE);
     TextX := TextX + TextWidth(Copy(Caption, KeyPos, 1));
     TextX := SIDE_BUTTON_X + (SIDE_BUTTON_W - TextX) / 2;
-    TextY := Y + 3;
+    TextY := Y + 1;
 
     PrintPart(Copy(Caption, 1, KeyPos - 1), ftRegular);
     KeyX := TextX;
@@ -4278,7 +4278,7 @@ begin
     PrintPart(Copy(Caption, KeyPos + 1, MaxInt), ftRegular);
 
     if (KeyW > 0) then
-      Renderer.DrawQuad(KeyX, Y + SIDE_BUTTON_H - 7, 0, KeyW, 2, Ink, Ink, Ink, 1);
+      Renderer.DrawQuad(KeyX, Y + SIDE_BUTTON_H - 6, 0, KeyW, 2, Ink, Ink, Ink, 1);
   end;
 
   SetFontStyle(ftRegular);
