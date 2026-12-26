@@ -591,6 +591,8 @@ type
     SongOptionsLyricPropertySlide:   TThemeSelectSlide;
     SongOptionsLyricAlphaSlide:      TThemeSelectSlide;
     SongOptionsVocalsVolumeSlide:    TThemeSelectSlide;
+    SongOptionsNotesSlide:           TThemeSelectSlide;
+    SongOptionsScoreSlide:           TThemeSelectSlide;
     SelectR:            TThemeSelectSlide;
     SelectG:            TThemeSelectSlide;
     SelectB:            TThemeSelectSlide;
@@ -1687,6 +1689,25 @@ begin
         Jukebox.SongOptionsLyricSizeSlide := Jukebox.SongOptionsVocalsVolumeSlide;
         Jukebox.SongOptionsLyricSizeSlide.Y := Jukebox.SongOptionsVocalsVolumeSlide.Y + 20;
         Jukebox.SongOptionsLyricSizeSlide.Text := Language.Translate('JUKEBOX_SONGOPTIONS_LYRIC_SIZE');
+      end;
+      // notes and score of the singers, in the same way below the lyrics size
+      if ThemeIni.SectionExists('JukeboxSongOptionsNotesSlide') or
+         ((BaseThemeIni <> nil) and BaseThemeIni.SectionExists('JukeboxSongOptionsNotesSlide')) then
+        ThemeLoadSelectSlide(Jukebox.SongOptionsNotesSlide, 'JukeboxSongOptionsNotesSlide')
+      else
+      begin
+        Jukebox.SongOptionsNotesSlide := Jukebox.SongOptionsLyricSizeSlide;
+        Jukebox.SongOptionsNotesSlide.Y := Jukebox.SongOptionsLyricSizeSlide.Y + 20;
+        Jukebox.SongOptionsNotesSlide.Text := Language.Translate('JUKEBOX_SONGOPTIONS_NOTES');
+      end;
+      if ThemeIni.SectionExists('JukeboxSongOptionsScoreSlide') or
+         ((BaseThemeIni <> nil) and BaseThemeIni.SectionExists('JukeboxSongOptionsScoreSlide')) then
+        ThemeLoadSelectSlide(Jukebox.SongOptionsScoreSlide, 'JukeboxSongOptionsScoreSlide')
+      else
+      begin
+        Jukebox.SongOptionsScoreSlide := Jukebox.SongOptionsNotesSlide;
+        Jukebox.SongOptionsScoreSlide.Y := Jukebox.SongOptionsNotesSlide.Y + 20;
+        Jukebox.SongOptionsScoreSlide.Text := Language.Translate('JUKEBOX_SONGOPTIONS_SCORE');
       end;
       ThemeLoadStatic(Jukebox.PointerR,        'JukeboxSongOptionsLyricPointerR');
       ThemeLoadStatic(Jukebox.PointerG,        'JukeboxSongOptionsLyricPointerG');

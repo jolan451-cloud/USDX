@@ -246,6 +246,8 @@ type
       JukeboxSongMenu: integer;
       JukeboxDuet:     integer; // show both parts of duet songs in the jukebox
       JukeboxUpNext:   integer; // announce the next song between two songs of the jukebox
+      JukeboxNotes:    integer; // show the notes and what is sung into the microphones
+      JukeboxScore:    integer; // show the score of both singers
 
       JukeboxFont:     integer;
       JukeboxStyle:    integer;
@@ -312,6 +314,7 @@ type
       procedure SaveShowWebScore;
       procedure SaveHighScoreScreenEntries;
       procedure SaveJukeboxSongMenu;
+      procedure SaveJukeboxSinging;
       procedure SaveWebcamSettings();
       procedure SaveNumberOfPlayers;
       procedure SaveSingTimebarMode;
@@ -448,6 +451,8 @@ const
 
   IJukeboxSongMenu: array[0..1] of UTF8String = ('Off', 'On');
   IJukeboxDuet:     array[0..1] of UTF8String = ('Off', 'On');
+  IJukeboxNotes:    array[0..1] of UTF8String = ('Off', 'On');
+  IJukeboxScore:    array[0..1] of UTF8String = ('Off', 'On');
   IJukeboxUpNext:   array[0..4] of UTF8String = ('Off', '3 s', '5 s', '8 s', '12 s');
   IJukeboxUpNextSeconds: array[0..4] of integer = (0, 3, 5, 8, 12);
 
@@ -1812,6 +1817,8 @@ begin
   JukeboxSongMenu := ReadArrayIndex(IJukeboxSongMenu, IniFile, 'Jukebox', 'SongMenu', IGNORE_INDEX, 'On');
   JukeboxDuet := ReadArrayIndex(IJukeboxDuet, IniFile, 'Jukebox', 'Duet', IGNORE_INDEX, 'On');
   JukeboxUpNext := ReadArrayIndex(IJukeboxUpNext, IniFile, 'Jukebox', 'UpNext', IGNORE_INDEX, '5 s');
+  JukeboxNotes := ReadArrayIndex(IJukeboxNotes, IniFile, 'Jukebox', 'Notes', IGNORE_INDEX, 'Off');
+  JukeboxScore := ReadArrayIndex(IJukeboxScore, IniFile, 'Jukebox', 'Score', IGNORE_INDEX, 'Off');
 
 
   JukeboxSingLineColor := ReadArrayIndex(IHexSingColor, IniFile, 'Jukebox', 'SingLineColor', High(IHexSingColor));
@@ -2126,6 +2133,8 @@ begin
     IniFile.WriteInteger('Jukebox', 'LyricsSize', JukeboxLyricsSize);
     IniFile.WriteString('Jukebox', 'Duet', IJukeboxDuet[JukeboxDuet]);
     IniFile.WriteString('Jukebox', 'UpNext', IJukeboxUpNext[JukeboxUpNext]);
+    IniFile.WriteString('Jukebox', 'Notes', IJukeboxNotes[JukeboxNotes]);
+    IniFile.WriteString('Jukebox', 'Score', IJukeboxScore[JukeboxScore]);
 
     if (JukeboxSingLineColor <> High(ISingLineColor)) then
     begin
@@ -2267,6 +2276,19 @@ begin
   end;
 end;
 
+
+procedure TIni.SaveJukeboxSinging;
+var
+  IniFile: TIniFile;
+begin
+  IniFile := TSafeIniFile.Create(Filename.ToNative, 'TIni.SaveJukeboxSinging');
+  try
+    IniFile.WriteString('Jukebox', 'Notes', IJukeboxNotes[JukeboxNotes]);
+    IniFile.WriteString('Jukebox', 'Score', IJukeboxScore[JukeboxScore]);
+  finally
+    IniFile.Free;
+  end;
+end;
 
 procedure TIni.SaveShowWebScore;
 var

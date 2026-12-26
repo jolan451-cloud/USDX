@@ -150,7 +150,9 @@ procedure Sing(Screen: TScreenSingController);
 procedure NewSentence(CP: integer; Screen: TScreenSingController);
 procedure NewBeatClick(Screen: TScreenSingController);  // executed when on then new beat for click
 procedure NewBeatDetect(Screen: TScreenSingController); // executed when on then new beat for detection
-procedure NewNote(CP: integer; Screen: TScreenSingController);       // detect note
+// detect note. Duet: players sing different tracks. Beats before FirstScoredBeat
+// are shown but do not count for the score.
+procedure NewNote(CP: integer; Duet: boolean; FirstScoredBeat: integer = Low(integer));
 function  GetMidBeat(Time: real): real;
 function  GetTimeFromBeat(Beat: integer; SelfSong: TSong = nil): real;
 
@@ -342,12 +344,18 @@ begin
       if LyricsState.CurrentBeat >= CurrentSong.Tracks[CP].Lines[Count].StartBeat then
         CurrentSong.Tracks[CP].CurrentLine := Count;
     end;
+
+    if (CurrentSong.Tracks[CP].CurrentLine <> LyricsState.OldLine) then
+      Screen.Singing.SentenceChanged(CP);
   end; // for CountGr
 
   // on sentence change...
   Screen.onSentenceChange(CurrentSong.Tracks[0].CurrentLine);
   if (Screen.DuetActive) then
     Screen.OnSentenceChangeDuet(CurrentSong.Tracks[1].CurrentLine);
+
+  // notes and score of the singers
+  Screen.Singing.Detect;
 end;
 
 procedure NewSentence(CP: integer; Screen: TScreenSingController);
@@ -431,7 +439,7 @@ begin
       if EndLine > CurrentSong.Tracks[CP].High then
         EndLine := CurrentSong.Tracks[CP].High;
 
-      NewNote(CP, Screen);
+      NewNote(CP, CurrentSong.isDuet);
 
       for I := StartLine to EndLine do
       begin
@@ -450,7 +458,7 @@ begin
   end;
 end;
 
-procedure NewNote(CP: integer; Screen: TScreenSingController);
+procedure NewNote(CP: integer; Duet: boolean; FirstScoredBeat: integer);
 var
   LineFragmentIndex:   integer;
   CurrentLineFragment: PLineFragment;
@@ -491,7 +499,7 @@ begin
     // analyze player signals
     for PlayerIndex := 0 to PlayersPlay-1 do
     begin
-      if (not CurrentSong.isDuet) or (PlayerIndex mod 2 = CP) then
+      if (not Duet) or (PlayerIndex mod 2 = CP) then
       begin
         // check for an active note at the current time defined in the lyrics
         NoteAvailable := false;
@@ -588,6 +596,8 @@ begin
                 // CurNotePoints is the amount of points that is meassured
                 // for a hit of the note per full beat
                 CurNotePoints := (MaxSongPoints / CurrentSong.Tracks[CP].ScoreValue) * ScoreFactor[CurrentLineFragment.NoteType];
+                if (ActualBeat < FirstScoredBeat) then
+                  CurNotePoints := 0;
 
                 case CurrentLineFragment.NoteType of
                   ntNormal:    CurrentPlayer.Score       := CurrentPlayer.Score       + CurNotePoints;
