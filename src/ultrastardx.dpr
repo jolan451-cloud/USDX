@@ -215,6 +215,7 @@ uses
   URingBuffer       in 'base\URingBuffer.pas',
   UEveningHistory   in 'base\UEveningHistory.pas',
   UJukeboxSinging   in 'base\UJukeboxSinging.pas',
+  UJukeboxFilter    in 'base\UJukeboxFilter.pas',
   USingScores       in 'base\USingScores.pas',
   USingNotes        in 'base\USingNotes.pas',
   UPathUtils        in 'base\UPathUtils.pas',
