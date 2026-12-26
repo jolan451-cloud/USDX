@@ -51,6 +51,9 @@ type
       fDuet:         boolean; // each singer has its own part
       fSongReady:    boolean;
       fScoredBeat:   integer; // last beat that counted for the score
+      // singers hidden by the user (not saved): now, and the last choice in a
+      // song that is no duet
+      fHidden, fHiddenSolo: array[0..JUKEBOX_SINGERS-1] of boolean;
       fHasMic:       array[0..JUKEBOX_SINGERS-1] of boolean;
       fEmptyLines:   array[0..JUKEBOX_SINGERS-1] of integer; // lines without points
       fOldPlayersPlay: integer;
@@ -89,6 +92,12 @@ type
       procedure DrawMessage;
 
       function HasMicrophone: boolean;
+
+      // Notes and score of one singer. At least one singer always stays on:
+      // hiding the last one shows the other one. A duet starts with both, the
+      // other songs with the last choice.
+      function IsSingerOn(Singer: integer): boolean;
+      procedure SetSingerOn(Singer: integer; Value: boolean);
 
       // true if there is a score to show at the end of the song. Skipped: the
       // user skips the end, this only counts once everything has been sung.
@@ -227,7 +236,22 @@ end;
 // without a microphone, singer 2 would only repeat the notes of singer 1
 function TJukeboxSinging.IsSingerShown(Singer: integer): boolean;
 begin
-  Result := (Singer = 0) or fDuet or fHasMic[Singer];
+  Result := (not fHidden[Singer]) and
+    ((Singer = 0) or fDuet or fHasMic[Singer] or fHidden[0]);
+end;
+
+function TJukeboxSinging.IsSingerOn(Singer: integer): boolean;
+begin
+  Result := not fHidden[Singer];
+end;
+
+procedure TJukeboxSinging.SetSingerOn(Singer: integer; Value: boolean);
+begin
+  fHidden[Singer] := not Value;
+  if (fHidden[0]) and (fHidden[1]) then
+    fHidden[1 - Singer] := false;
+  if (not fDuet) then
+    fHiddenSolo := fHidden;
 end;
 
 // removes the sung notes of a track (-1: of all tracks)
@@ -267,6 +291,9 @@ var
   Track, I: integer;
 begin
   fDuet := Duet;
+  // a duet always starts with both singers
+  for I := 0 to JUKEBOX_SINGERS - 1 do
+    fHidden[I] := (not Duet) and fHiddenSolo[I];
   ResetScores;
   ClearNotes(-1);
   if (fCapturing) then
@@ -402,7 +429,10 @@ begin
   Height := EnsureRange((Bottom - Top - ROW_MARGIN * (Rows - 1)) / Rows, MIN_ROW_H, MAX_ROW_H);
 
   NewTop[0] := Bottom - Height;
-  NewTop[1] := Top;
+  if (Rows = 1) and (not fDuet) then
+    NewTop[1] := NewTop[0] // singer 2 alone: next to the lyrics
+  else
+    NewTop[1] := Top;
   Changed := false;
   for Singer := 0 to JUKEBOX_SINGERS - 1 do
   begin
@@ -545,7 +575,7 @@ end;
 // a singer who did not sing at all is only mentioned in duets
 function TJukeboxSinging.IsInResult(Singer: integer): boolean;
 begin
-  Result := fHasMic[Singer] and (fDuet or (Player[Singer].ScoreTotalInt > 0));
+  Result := fHasMic[Singer] and (not fHidden[Singer]) and (fDuet or (Player[Singer].ScoreTotalInt > 0));
 end;
 
 function TJukeboxSinging.HasResult(Skipped: boolean): boolean;
@@ -557,7 +587,7 @@ begin
     Exit;
 
   for I := 0 to JUKEBOX_SINGERS - 1 do
-    if (Player[I].ScoreTotalInt > 0) then
+    if (not fHidden[I]) and (Player[I].ScoreTotalInt > 0) then
       Result := true;
 
   if (Skipped) then

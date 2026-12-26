@@ -49,11 +49,18 @@ type
     HasNext:      boolean;          // "next song" is possible
     HasVocals:    boolean;          // the song has a separate vocals track
     VocalsVolume: integer;          // percent
+    Notes:        boolean;          // the notes are shown
+    Score:        boolean;          // the score is shown
+    SingerOn:     array[0..1] of boolean;    // notes and score of this singer
+    SingerColor:  array[0..1] of UTF8String; // name of the color
+    Position:     real;             // position in the song in seconds
+    Running:      boolean;          // the position moves on
   end;
 
 { NowPlayingSet is used by the sing screen, NowPlayingSetJukebox by the jukebox.
   The file is only rewritten when its content changes, so this can be
-  called often. }
+  called often. The position is the one at the time the file was written: while
+  the song runs ("defile"), readers add the age of the file. }
 procedure NowPlayingSet(Song: TSong; const Mode: UTF8String);
 procedure NowPlayingSetJukebox(Song: TSong; const State: TNowPlayingJukebox);
 procedure NowPlayingClear;
@@ -67,13 +74,17 @@ uses
   Classes,
   SysUtils,
   Math,
+  sdl2,
   UPath,
   UPlatform,
   UPlaylist,
   ULog;
 
 var
-  LastJson: UTF8String = '';
+  LastJson: UTF8String = ''; // without the position
+  LastPosition:     real;
+  LastPositionTick: cardinal;
+  LastRunning:      boolean;
 
 function NowPlayingFile: IPath;
 begin
@@ -113,14 +124,18 @@ begin
             ',"duo":' + BoolToStr(Song.isDuet, 'true', 'false') + '}';
 end;
 
-{ Extra: more JSON members, each one starting with a comma }
-procedure WriteSong(Song: TSong; const Mode, Extra: UTF8String; const Upcoming: TNowPlayingSongs; Total: integer);
+{ Extra: more JSON members, each one starting with a comma
+  Position: the same, but a change of it alone does not rewrite the file
+  Force: rewrite the file even if nothing else has changed
+  Returns true if the file was written. }
+function WriteSong(Song: TSong; const Mode, Extra, Position: UTF8String; Force: boolean; const Upcoming: TNowPlayingSongs; Total: integer): boolean;
 var
-  Json, List: UTF8String;
+  Json, Output, List: UTF8String;
   Stream: TStream;
   Folder, FileName: UTF8String;
   I: integer;
 begin
+  Result := false;
   if Song = nil then
     Exit;
   try
@@ -146,17 +161,18 @@ begin
             ',"fichier":' + JsonStr(FileName) +
             Extra +
             ',"total":' + IntToStr(Max(Total, 0)) +
-            ',"a_suivre":[' + List + ']}';
-    if (Json = LastJson) and NowPlayingFile.IsFile then
+            ',"a_suivre":[' + List + ']';
+    if (Json = LastJson) and (not Force) and NowPlayingFile.IsFile then
       Exit;
+    Output := Json + Position + '}';
     Stream := TBinaryFileStream.Create(NowPlayingFile, fmCreate);
     try
-      if Length(Json) > 0 then
-        Stream.WriteBuffer(Json[1], Length(Json));
+      Stream.WriteBuffer(Output[1], Length(Output));
     finally
       Stream.Free;
     end;
     LastJson := Json;
+    Result := true;
   except
     on E: Exception do
       Log.LogWarn('Could not write en-cours.json: ' + E.Message, 'UNowPlaying');
@@ -168,18 +184,43 @@ var
   None: TNowPlayingSongs;
 begin
   SetLength(None, 0);
-  WriteSong(Song, Mode, '', None, 0);
+  WriteSong(Song, Mode, '', '', false, None, 0);
 end;
 
 procedure NowPlayingSetJukebox(Song: TSong; const State: TNowPlayingJukebox);
+const
+  MAX_DEVIATION = 0.5; // sec
 var
-  Extra: UTF8String;
+  Extra, Position: UTF8String;
+  Expected: real;
+  Tick: cardinal;
+  Moved: boolean;
+  I: integer;
 begin
+  // what readers of the file calculate at the moment
+  Tick := SDL_GetTicks();
+  Expected := LastPosition;
+  if (LastRunning) then
+    Expected := Expected + (Tick - LastPositionTick) / 1000;
+  Moved := (State.Running <> LastRunning) or (Abs(State.Position - Expected) > MAX_DEVIATION);
+
   Extra := ',"pause":' + BoolToStr(State.Paused, 'true', 'false') +
            ',"suivante":' + BoolToStr(State.HasNext, 'true', 'false') +
            ',"voix":' + BoolToStr(State.HasVocals, 'true', 'false') +
-           ',"volume_voix":' + IntToStr(State.VocalsVolume);
-  WriteSong(Song, 'jukebox', Extra, State.Upcoming, State.Total);
+           ',"volume_voix":' + IntToStr(State.VocalsVolume) +
+           ',"notes":' + BoolToStr(State.Notes, 'true', 'false') +
+           ',"score":' + BoolToStr(State.Score, 'true', 'false');
+  for I := 0 to High(State.SingerOn) do
+    Extra := Extra + ',"chanteur' + IntToStr(I + 1) + '":' + BoolToStr(State.SingerOn[I], 'true', 'false') +
+             ',"couleur' + IntToStr(I + 1) + '":' + JsonStr(State.SingerColor[I]);
+  Position := ',"position_ms":' + IntToStr(Round(State.Position * 1000)) +
+              ',"defile":' + BoolToStr(State.Running, 'true', 'false');
+  if WriteSong(Song, 'jukebox', Extra, Position, Moved, State.Upcoming, State.Total) then
+  begin
+    LastPosition := State.Position;
+    LastPositionTick := Tick;
+    LastRunning := State.Running;
+  end;
 end;
 
 procedure NowPlayingClear;

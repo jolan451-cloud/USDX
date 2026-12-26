@@ -757,6 +757,9 @@ begin
   begin
     AppliedNotes := Ini.JukeboxNotes;
     AppliedScore := Ini.JukeboxScore;
+    // they may have been changed with the remote control
+    SelectsS[NotesSelect].SetSelectOpt(Ini.JukeboxNotes);
+    SelectsS[ScoreSelect].SetSelectOpt(Ini.JukeboxScore);
     ScreenJukebox.SingingOptionsChanged;
   end;
 end;
