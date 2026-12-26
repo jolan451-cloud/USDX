@@ -30,6 +30,9 @@ unit USoiree;
                         not there yet.
   - "reactions\*.txt" : a guest sends a reaction (applause, fire, ...).
                         It floats up the screen for a few seconds.
+  - "commandes\*.txt" : the remote control page drives the jukebox:
+                        "pause", "lecture" (play), "suivante" (next song) or
+                        "volume N" (vocals volume, N = 0..100).
   Every file is deleted once read. }
 
 interface
@@ -47,11 +50,22 @@ type
   end;
   TSongRequests = array of TSongRequest;
 
+  TRemoteAction = (raPause, raPlay, raNext, raVocalsVolume);
+  TRemoteCommand = record
+    Action: TRemoteAction;
+    Value:  integer;        // raVocalsVolume: percent
+  end;
+  TRemoteCommands = array of TRemoteCommand;
+
 { Reads and deletes the waiting song requests. }
 function SoireeTakeRequests: TSongRequests;
 
 { Deletes the waiting song requests without using them. }
 procedure SoireeDropRequests;
+
+{ Reads and deletes the waiting remote control commands, oldest first
+  (at most every 150 ms, otherwise the result is empty). }
+function SoireeTakeCommands: TRemoteCommands;
 
 { Reads new reactions (at most every 300 ms) and draws the floating ones.
   Call it at the end of a screen's Draw. }
@@ -94,6 +108,7 @@ var
   ReactionTex: array[0..5] of TTexture;
   TexturesLoaded: boolean = false;
   LastPoll: cardinal = 0;
+  LastCommandPoll: cardinal = 0;
 
 function UserFolder(const Name: string): IPath;
 begin
@@ -195,6 +210,51 @@ begin
   try
     TakeFiles(UserFolder('demandes')).Free;
   except
+  end;
+end;
+
+function SoireeTakeCommands: TRemoteCommands;
+const
+  VOLUME_PREFIX = 'volume ';
+var
+  Files: TStringList;
+  I, Volume: integer;
+  Code: string;
+
+  procedure Add(Action: TRemoteAction; Value: integer);
+  begin
+    SetLength(Result, Length(Result) + 1);
+    Result[High(Result)].Action := Action;
+    Result[High(Result)].Value := Value;
+  end;
+
+begin
+  SetLength(Result, 0);
+  if (SDL_GetTicks() - LastCommandPoll < 150) then
+    Exit;
+  LastCommandPoll := SDL_GetTicks();
+  try
+    Files := TakeFiles(UserFolder('commandes'));
+    try
+      for I := 0 to Files.Count - 1 do
+      begin
+        Code := LowerCase(Trim(Files[I]));
+        if (Code = 'pause') then
+          Add(raPause, 0)
+        else if (Code = 'lecture') then
+          Add(raPlay, 0)
+        else if (Code = 'suivante') then
+          Add(raNext, 0)
+        else if (Copy(Code, 1, Length(VOLUME_PREFIX)) = VOLUME_PREFIX) and
+                TryStrToInt(Copy(Code, Length(VOLUME_PREFIX) + 1, MaxInt), Volume) then
+          Add(raVocalsVolume, EnsureRange(Volume, 0, 100));
+      end;
+    finally
+      Files.Free;
+    end;
+  except
+    on E: Exception do
+      Log.LogWarn('Could not read the remote control commands: ' + E.Message, 'SoireeTakeCommands');
   end;
 end;
 
