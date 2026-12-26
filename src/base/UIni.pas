@@ -250,6 +250,7 @@ type
       JukeboxStyle:    integer;
       JukeboxEffect:   integer;
       JukeboxAlpha:    integer;
+      JukeboxLyricsSize: integer; // size of the lyrics in percent (100..200)
 
       JukeboxLine:      integer;
       JukeboxProperty:  integer;
@@ -1797,6 +1798,11 @@ begin
   JukeboxStyle := ReadArrayIndex(ILyricsStyle, IniFile, 'Jukebox', 'LyricsStyle', 2);
   JukeboxEffect := ReadArrayIndex(ILyricsEffect, IniFile, 'Jukebox', 'LyricsEffect', 2);
   JukeboxAlpha := ReadArrayIndex(ILyricsAlpha, IniFile, 'Jukebox', 'LyricsAlpha', 20);
+  JukeboxLyricsSize := Round(IniFile.ReadInteger('Jukebox', 'LyricsSize', 100) / 10) * 10;
+  if (JukeboxLyricsSize < 100) then
+    JukeboxLyricsSize := 100
+  else if (JukeboxLyricsSize > 200) then
+    JukeboxLyricsSize := 200;
 
   JukeboxSongMenu := ReadArrayIndex(IJukeboxSongMenu, IniFile, 'Jukebox', 'SongMenu', IGNORE_INDEX, 'On');
   JukeboxDuet := ReadArrayIndex(IJukeboxDuet, IniFile, 'Jukebox', 'Duet', IGNORE_INDEX, 'On');
@@ -2111,6 +2117,7 @@ begin
     IniFile.WriteString('Jukebox', 'LyricsStyle', ILyricsStyle[JukeboxStyle]);
     IniFile.WriteString('Jukebox', 'LyricsEffect', ILyricsEffect[JukeboxEffect]);
     IniFile.WriteString('Jukebox', 'LyricsAlpha', ILyricsAlpha[JukeboxAlpha]);
+    IniFile.WriteInteger('Jukebox', 'LyricsSize', JukeboxLyricsSize);
     IniFile.WriteString('Jukebox', 'Duet', IJukeboxDuet[JukeboxDuet]);
 
     if (JukeboxSingLineColor <> High(ISingLineColor)) then

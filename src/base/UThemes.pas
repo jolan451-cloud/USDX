@@ -1659,7 +1659,6 @@ begin
       ThemeLoadSelectSlide(Jukebox.SongOptionsVideoAspectSlide, 'JukeboxSongOptionsVideoAspectSlide');
       ThemeLoadSelectSlide(Jukebox.SongOptionsVideoWidthSlide, 'JukeboxSongOptionsVideoWidthSlide');
       ThemeLoadSelectSlide(Jukebox.SongOptionsVideoHeightSlide, 'JukeboxSongOptionsVideoHeightSlide');
-      ThemeLoadSelectSlide(Jukebox.SongOptionsLyricSizeSlide, 'JukeboxSongOptionsLyricSizeSlide');
       ThemeLoadSelectSlide(Jukebox.SongOptionsLyricPositionSlide, 'JukeboxSongOptionsLyricPositionSlide');
       ThemeLoadSelectSlide(Jukebox.SongOptionsLyricAlphaSlide, 'JukeboxSongOptionsLyricAlphaSlide');
       ThemeLoadSelectSlide(Jukebox.SongOptionsLyricColorSlide, 'JukeboxSongOptionsLyricColorSlide');
@@ -1678,6 +1677,16 @@ begin
         Jukebox.SongOptionsVocalsVolumeSlide := Jukebox.SongOptionsLyricColorSlide;
         Jukebox.SongOptionsVocalsVolumeSlide.Y := Jukebox.SelectB.Y + 25;
         Jukebox.SongOptionsVocalsVolumeSlide.Text := Language.Translate('JUKEBOX_SONGOPTIONS_VOCALS_VOLUME');
+      end;
+      // lyrics size, in the same way just below the vocals volume
+      if ThemeIni.SectionExists('JukeboxSongOptionsLyricSizeSlide') or
+         ((BaseThemeIni <> nil) and BaseThemeIni.SectionExists('JukeboxSongOptionsLyricSizeSlide')) then
+        ThemeLoadSelectSlide(Jukebox.SongOptionsLyricSizeSlide, 'JukeboxSongOptionsLyricSizeSlide')
+      else
+      begin
+        Jukebox.SongOptionsLyricSizeSlide := Jukebox.SongOptionsVocalsVolumeSlide;
+        Jukebox.SongOptionsLyricSizeSlide.Y := Jukebox.SongOptionsVocalsVolumeSlide.Y + 20;
+        Jukebox.SongOptionsLyricSizeSlide.Text := Language.Translate('JUKEBOX_SONGOPTIONS_LYRIC_SIZE');
       end;
       ThemeLoadStatic(Jukebox.PointerR,        'JukeboxSongOptionsLyricPointerR');
       ThemeLoadStatic(Jukebox.PointerG,        'JukeboxSongOptionsLyricPointerG');

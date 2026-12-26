@@ -262,6 +262,7 @@ type
     procedure PageUp(N: integer);
 
     procedure ChangeLyricPosition(N: integer);
+    procedure UpdateLyricsSize;
     procedure ChangeVideoWidth(N: integer);
     procedure ChangeVideoHeight(N: integer);
 
@@ -611,6 +612,20 @@ procedure TScreenJukebox.ChangeLyricPosition(N: integer);
 begin
   Lyrics.UpperLineY := Lyrics.UpperLineY + N;
   Lyrics.LowerLineY := Lyrics.LowerLineY + N;
+end;
+
+// applies the lyrics size of the options to the lyrics of both singers
+procedure TScreenJukebox.UpdateLyricsSize;
+const
+  // biggest size with which the two rows of all lines of both singers fit on the screen
+  MaxDuetSize = 160;
+begin
+  if (DuetActive) then
+    Lyrics.Scale := Min(Ini.JukeboxLyricsSize, MaxDuetSize) / 100
+  else
+    Lyrics.Scale := Ini.JukeboxLyricsSize / 100;
+
+  LyricsDuet.Scale := Lyrics.Scale;
 end;
 
 procedure TScreenJukebox.ChangeVideoWidth(N: integer);
@@ -2122,6 +2137,8 @@ begin
 
   Lyrics.FontFamily := Ini.JukeboxFont;
   Lyrics.FontStyle := Ini.JukeboxStyle;
+  LyricsDuet.FontFamily := Ini.JukeboxFont;
+  LyricsDuet.FontStyle := Ini.JukeboxStyle;
 
   case Ini.JukeboxStyle of
     0, 1: // regular/bold (non-outline) font
@@ -2740,6 +2757,11 @@ begin
 
   LyricsState.UpdateBeats();
 
+  // duet mode: show the parts of both singers
+  DuetActive := (Ini.JukeboxDuet = 1) and CurrentSong.isDuet and
+                (Length(CurrentSong.Tracks) > 1);
+  UpdateLyricsSize;
+
   // main text
   Lyrics.Clear(CurrentSong.BPM);
 
@@ -2751,8 +2773,6 @@ begin
   end;
 
   // duet mode: also prepare the lyrics of singer 2
-  DuetActive := (Ini.JukeboxDuet = 1) and CurrentSong.isDuet and
-                (Length(CurrentSong.Tracks) > 1);
   LyricsDuet.Clear(CurrentSong.BPM);
   if (DuetActive) then
   begin
