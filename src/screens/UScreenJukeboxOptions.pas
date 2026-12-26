@@ -67,6 +67,10 @@ type
       AppliedVocalsVolume: integer; // vocals volume (percent) currently used by the playback
       VocalsVolumeChanged: boolean; // vocals volume must be saved in config.ini
 
+      LyricsSizeOptions: array [0..10] of UTF8String; // 100%, 110%, ..., 200%
+      LyricsSizeSelect:  integer; // select slide of the lyrics size
+      LyricsSizeChanged: boolean; // lyrics size must be saved in config.ini
+
       LineSelect:      integer;
       PropertySelect:  integer;
       LineColorSelect: integer;
@@ -131,6 +135,7 @@ type
       procedure SetVisible(Value: boolean);
     private
       procedure ApplyVocalsVolume;
+      procedure ApplyLyricsSize;
     public
 
       AspectVideoIndex: integer;
@@ -143,6 +148,7 @@ type
       LineLyricIndex: integer;
       PropertyLyricIndex: integer;
       VocalsVolumeIndex: integer;
+      LyricsSizeIndex: integer;
 
       constructor Create; override;
 
@@ -265,19 +271,19 @@ begin
         begin
 
           // default
-          if (Interaction = 12) then
+          if (Interaction = 13) then
           begin
             LoadDefaultOptions;
           end;
 
           // save
-          if (Interaction = 13) then
+          if (Interaction = 14) then
           begin
             SaveSongOptions;
           end;
 
           // close
-          if (Interaction = 14) then
+          if (Interaction = 15) then
           begin
             Visible := false;
             ScreenJukebox.CloseClickTime := SDL_GetTicks;
@@ -583,6 +589,15 @@ begin
   Theme.Jukebox.SongOptionsVocalsVolumeSlide.oneItemOnly := true;
   VocalsVolumeSelect := AddSelectSlide(Theme.Jukebox.SongOptionsVocalsVolumeSlide, VocalsVolumeIndex, VocalsVolumeOptions);
 
+  // lyrics size, the same for all songs
+  for I := 0 to High(LyricsSizeOptions) do
+    LyricsSizeOptions[I] := IntToStr(100 + I * 10) + '%';
+  LyricsSizeIndex := EnsureRange(Round((Ini.JukeboxLyricsSize - 100) / 10), 0, High(LyricsSizeOptions));
+  LyricsSizeChanged := false;
+  Theme.Jukebox.SongOptionsLyricSizeSlide.showArrows  := true;
+  Theme.Jukebox.SongOptionsLyricSizeSlide.oneItemOnly := true;
+  LyricsSizeSelect := AddSelectSlide(Theme.Jukebox.SongOptionsLyricSizeSlide, LyricsSizeIndex, LyricsSizeOptions);
+
   TexR := AddStatic(Theme.Jukebox.TexR);
   TexG := AddStatic(Theme.Jukebox.TexG);
   TexB := AddStatic(Theme.Jukebox.TexB);
@@ -628,10 +643,11 @@ begin
   if (fVisible = false) and (Value = true) then
     OnShow;
 
-  // save the vocals volume when the options are closed
-  if (fVisible = true) and (Value = false) and VocalsVolumeChanged then
+  // save the vocals volume and the lyrics size when the options are closed
+  if (fVisible = true) and (Value = false) and (VocalsVolumeChanged or LyricsSizeChanged) then
   begin
     VocalsVolumeChanged := false;
+    LyricsSizeChanged := false;
     Ini.Save;
   end;
 
@@ -676,8 +692,9 @@ begin
   for I := 0 to High(Button) do
     Button[I].Draw;
 
-  // apply a new vocals volume at once (keyboard or mouse)
+  // apply a new vocals volume or lyrics size at once (keyboard or mouse)
   ApplyVocalsVolume;
+  ApplyLyricsSize;
 
   Result := true;
 end;
@@ -692,6 +709,19 @@ begin
     SetVocalsVolumePercent(NewVolume);
     AppliedVocalsVolume := NewVolume;
     VocalsVolumeChanged := true;
+  end;
+end;
+
+procedure TScreenJukeboxOptions.ApplyLyricsSize;
+var
+  NewSize: integer;
+begin
+  NewSize := 100 + LyricsSizeIndex * 10;
+  if (NewSize <> Ini.JukeboxLyricsSize) then
+  begin
+    Ini.JukeboxLyricsSize := NewSize;
+    ScreenJukebox.UpdateLyricsSize;
+    LyricsSizeChanged := true;
   end;
 end;
 
