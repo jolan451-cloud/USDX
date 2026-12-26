@@ -2507,45 +2507,114 @@ begin
     StartUpNextSong;
 end;
 
-// prints a centered line, made smaller if it is wider than the screen
-procedure PrintCentered(const Line: UTF8String; Y, Size, R, G, B: real);
-const
-  MAX_WIDTH = 740;
+// prints a line centered on CenterX (0: the middle of the screen), made
+// smaller if it is wider than MaxWidth
+procedure PrintCentered(const Line: UTF8String; Y, Size, R, G, B: real;
+  CenterX: real = 0; MaxWidth: real = 740);
 var
   Width: real;
 begin
   SetFontSize(Size);
   Width := TextWidth(Line);
-  if (Width > MAX_WIDTH) then
+  if (Width > MaxWidth) then
   begin
     // keep the middle of the line at the same height
-    Y := Y + Size * (1 - MAX_WIDTH / Width) / 2;
-    SetFontSize(Size * MAX_WIDTH / Width);
+    Y := Y + Size * (1 - MaxWidth / Width) / 2;
+    SetFontSize(Size * MaxWidth / Width);
     Width := TextWidth(Line);
   end;
   SetFontColor(R, G, B, 1);
-  SetFontPos((RenderW - Width) / 2, Y);
+  if (CenterX = 0) then
+    CenterX := RenderW / 2;
+  SetFontPos(CenterX - Width / 2, Y);
   PrintText(Line);
+end;
+
+// true if the artist of the song is just the names of both singers, such as
+// "A & B" or "A feat. B" for the singers A and B
+function ArtistIsBothSingers(Song: TSong): boolean;
+const
+  JOINING_WORDS: array[0..10] of string =
+    ('&', '+', '/', 'x', 'and', 'et', 'feat', 'ft', 'featuring', 'with', 'avec');
+var
+  Rest, Name: UTF8String;
+  I, Track: integer;
+begin
+  Rest := LowerCase(Song.ArtistASCII);
+  Result := false;
+  for Track := 0 to 1 do
+  begin
+    Name := LowerCase(Trim(TransliterateToASCII(UTF8Decode(Song.DuetNames[Track]))));
+    I := Pos(Name, Rest);
+    if (Name = '') or (I = 0) then
+      Exit;
+    Delete(Rest, I, Length(Name));
+    Insert(' ', Rest, I);
+  end;
+
+  // is there something else than joining words left?
+  Rest := ' ' + StringReplace(StringReplace(Rest, '.', ' ', [rfReplaceAll]), ',', ' ', [rfReplaceAll]) + ' ';
+  for I := 0 to High(JOINING_WORDS) do
+    Rest := StringReplace(Rest, ' ' + JOINING_WORDS[I] + ' ', ' ', [rfReplaceAll]);
+  Result := (Trim(Rest) = '');
+end;
+
+// name of a singer of the duet and, below it, the color of the microphone:
+// the lyrics of this singer have the same color
+procedure DrawUpNextSinger(Song: TSong; Track: integer; CenterX, Y: real);
+const
+  MAX_WIDTH = 350;
+  BOX_WIDTH = 190;
+  BOX_HEIGHT = 34;
+var
+  Name, Mic: UTF8String;
+  Col: TRGB;
+  Ink: real;
+begin
+  Name := Trim(Song.DuetNames[Track]);
+  if (Name = '') or (Name = 'P' + IntToStr(Track + 1)) then
+    Name := Format(Language.Translate('JUKEBOX_UPNEXT_SINGER'), [Track + 1]);
+  PrintCentered(Name, Y, 32, 1, 1, 1, CenterX, MAX_WIDTH);
+
+  Col := GetPlayerColor(Ini.PlayerColor[Track]);
+  Renderer.DrawQuad(CenterX - BOX_WIDTH / 2, Y + 42, 0, BOX_WIDTH, BOX_HEIGHT, Col.R, Col.G, Col.B, 1);
+
+  // black or white text, depending on what is readable on the color
+  if (0.3 * Col.R + 0.59 * Col.G + 0.11 * Col.B > 0.4) then
+    Ink := 0
+  else
+    Ink := 1;
+  Mic := Format(Language.Translate('JUKEBOX_UPNEXT_MIC'),
+    [UTF8LowerCase(IPlayerColorTranslated[EnsureRange(Ini.PlayerColor[Track] - 1, 0, High(IPlayerColorTranslated))])]);
+  PrintCentered(Mic, Y + 47, 22, Ink, Ink, Ink, CenterX, BOX_WIDTH - 10);
 end;
 
 procedure TScreenJukebox.DrawUpNext;
 const
-  COVER_SIZE = 210;
   BAR_WIDTH = 400;
 var
   Cover: TTexture;
   Line: UTF8String;
-  Progress: real;
+  Progress, CoverSize: real;
 begin
+  // a duet needs room for the singers
+  if (DuetActive) then
+    CoverSize := 170
+  else
+    CoverSize := 210;
+
   Renderer.Blend := true;
   Renderer.DrawQuad(0, 0, 0, RenderW, RenderH, 0, 0, 0, 0.8);
 
   Cover := Statics[JukeboxStaticActualSongCover].Texture.Clone;
   try
-    Cover.X := (RenderW - COVER_SIZE) / 2;
-    Cover.Y := 105;
-    Cover.W := COVER_SIZE;
-    Cover.H := COVER_SIZE;
+    Cover.X := (RenderW - CoverSize) / 2;
+    if (DuetActive) then
+      Cover.Y := 95
+    else
+      Cover.Y := 105;
+    Cover.W := CoverSize;
+    Cover.H := CoverSize;
     Cover.Alpha := 1;
     Renderer.DrawTexture(Cover);
   finally
@@ -2558,13 +2627,23 @@ begin
   SetFontItalic(false);
 
   PrintCentered(Language.Translate('JUKEBOX_UPNEXT'), 45, 40, 1, 0.8, 0.2);
-  PrintCentered(CurrentSong.Title, 325, 50, 1, 1, 1);
-  PrintCentered(CurrentSong.Artist, 380, 36, 0.85, 0.85, 0.85);
-
-  // names of the two singers, if the song file gives them
-  if (CurrentSong.isDuet) and (Length(CurrentSong.DuetNames) > 1) and
-     ((CurrentSong.DuetNames[0] <> 'P1') or (CurrentSong.DuetNames[1] <> 'P2')) then
-    PrintCentered(CurrentSong.DuetNames[0] + ' & ' + CurrentSong.DuetNames[1], 422, 28, 0.85, 0.85, 0.85);
+  if (DuetActive) then
+  begin
+    if (ArtistIsBothSingers(CurrentSong)) then
+      PrintCentered(CurrentSong.Title, 293, 50, 1, 1, 1)
+    else
+    begin
+      PrintCentered(CurrentSong.Title, 272, 46, 1, 1, 1);
+      PrintCentered(CurrentSong.Artist, 323, 30, 0.85, 0.85, 0.85);
+    end;
+    DrawUpNextSinger(CurrentSong, 0, 215, 372);
+    DrawUpNextSinger(CurrentSong, 1, 585, 372);
+  end
+  else
+  begin
+    PrintCentered(CurrentSong.Title, 325, 50, 1, 1, 1);
+    PrintCentered(CurrentSong.Artist, 380, 36, 0.85, 0.85, 0.85);
+  end;
 
   if (Paused) then
     Line := Language.Translate('JUKEBOX_UPNEXT_PAUSED')
