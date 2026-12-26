@@ -232,6 +232,12 @@ type
     VocalsVolumeWheelTick: cardinal; // time of the last wheel step (shows the volume on screen)
     VocalsVolumeSavePending: boolean; // config.ini must be saved once the wheel stops
 
+    // passage marked with the M key, to be checked later
+    ReviewKeyTick:  cardinal;   // last time the key was pressed (also when it is held)
+    ReviewShowTick: cardinal;   // time of the message, 0: no message
+    ReviewSaved:    boolean;
+    ReviewPassage:  UTF8String;
+
     constructor Create; override;
     destructor Destroy; override;
     procedure OnShow; override;
@@ -289,6 +295,9 @@ type
     procedure SaveVocalsVolumeIfPending(Force: boolean);
     procedure DrawVocalsVolume;
 
+    procedure MarkForReview;
+    procedure DrawReviewMark;
+
     procedure ChangeLyricPosition(N: integer);
     procedure UpdateLyricsSize;
     procedure ChangeVideoWidth(N: integer);
@@ -318,6 +327,7 @@ uses
   UNowPlaying,
   USoiree,
   UParty,
+  UReviewMarks,
   URecord,
   USkins,
   UScreenJukeboxOptions,
@@ -345,6 +355,11 @@ const
   VOCALS_VOLUME_SHOW_TIME  = 1500; // msec the volume stays on screen
   VOCALS_VOLUME_FADE_TIME  = 500;  // msec
   VOCALS_VOLUME_SAVE_DELAY = 2000; // msec without wheel before config.ini is saved
+
+  // passage marked with the M key
+  REVIEW_KEY_DELAY = 1000; // msec without the key before it marks again
+  REVIEW_SHOW_TIME = 2500; // msec the message stays on screen
+  REVIEW_FADE_TIME = 500;  // msec
 
 procedure TScreenJukebox.DrawMoveLine();
 begin
@@ -1728,6 +1743,13 @@ begin
           Exit;
         end;
 
+        // mark the passage that is playing, to check it later
+        SDLK_M:
+        begin
+          MarkForReview;
+          Exit;
+        end;
+
         SDLK_R:
         begin
           if (SongListVisible) then
@@ -2664,6 +2686,7 @@ begin
   NowPlayingClear;
   SoireeClearReactions;
   SaveVocalsVolumeIfPending(true);
+  ReviewShowTick := 0;
   UpNextActive := false;
   FreeAndNil(Tex_Background);
   if fShowWebcam then
@@ -2916,7 +2939,10 @@ begin
     DrawSongInfo;
 
   if (ScreenAct = 1) then
+  begin
     DrawVocalsVolume;
+    DrawReviewMark;
+  end;
   SaveVocalsVolumeIfPending(false);
 
   // for move song
@@ -3166,6 +3192,87 @@ begin
   SetFontColor(1, 1, 1, Alpha);
   SetFontPos(BoxX + (BoxW - TextWidth(Caption)) / 2, BoxY + 4);
   PrintText(Caption);
+end;
+
+procedure TScreenJukebox.MarkForReview;
+var
+  Tick: cardinal;
+  Held: boolean;
+begin
+  // a key that is held (or hit twice) marks the passage only once
+  Tick := SDL_GetTicks();
+  Held := (ReviewKeyTick <> 0) and (Tick - ReviewKeyTick < REVIEW_KEY_DELAY);
+  ReviewKeyTick := Tick;
+
+  // during the announcement, the song has no passage to mark yet
+  if Held or UpNextActive or (not ShowFinish) or (CurrentSong = nil) or
+     (Length(JukeboxVisibleSongs) = 0) then
+    Exit;
+
+  ReviewSaved := MarkPassageForReview(CurrentSong, LyricsState.GetCurrentTime(), ReviewPassage);
+  ReviewShowTick := Tick;
+end;
+
+// tells that the passage was marked
+procedure TScreenJukebox.DrawReviewMark;
+const
+  BoxW = 620;
+  BoxH = 66;
+var
+  Elapsed: cardinal;
+  Alpha, BoxX, BoxY: real;
+  Caption: UTF8String;
+
+  procedure PrintLine(const Line: UTF8String; Y, Size: real);
+  var
+    Width: real;
+  begin
+    SetFontSize(Size);
+    Width := TextWidth(Line);
+    if (Width > BoxW - 30) then
+    begin
+      SetFontSize(Size * (BoxW - 30) / Width);
+      Width := BoxW - 30;
+    end;
+    SetFontPos((RenderW - Width) / 2, Y);
+    PrintText(Line);
+  end;
+
+begin
+  if (ReviewShowTick = 0) then
+    Exit;
+
+  Elapsed := SDL_GetTicks() - ReviewShowTick;
+  if (Elapsed >= REVIEW_SHOW_TIME + REVIEW_FADE_TIME) then
+  begin
+    ReviewShowTick := 0;
+    Exit;
+  end;
+
+  if (Elapsed <= REVIEW_SHOW_TIME) then
+    Alpha := 1
+  else
+    Alpha := 1 - (Elapsed - REVIEW_SHOW_TIME) / REVIEW_FADE_TIME;
+
+  if ReviewSaved then
+    Caption := Language.Translate('JUKEBOX_REVIEW_MARKED')
+  else
+    Caption := Language.Translate('JUKEBOX_REVIEW_FAILED');
+
+  // below the box of the vocals volume
+  BoxX := (RenderW - BoxW) / 2;
+  BoxY := 104;
+
+  Renderer.Blend := true;
+  Renderer.DrawQuad(BoxX, BoxY, 0, BoxW, BoxH, 0, 0, 0, 0.7 * Alpha);
+
+  SetFontFamily(0);
+  SetFontStyle(ftBold);
+  SetFontItalic(false);
+  SetFontColor(1, 0.8, 0.2, Alpha);
+  PrintLine(Caption, BoxY + 5, 26);
+  SetFontColor(1, 1, 1, Alpha);
+  PrintLine(ReviewPassage, BoxY + 36, 20);
 end;
 
 procedure TScreenJukebox.DrawSongInfo();
