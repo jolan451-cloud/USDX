@@ -66,6 +66,7 @@ uses
   Math,
   UPath,
   UPlatform,
+  UPlaylist,
   ULog;
 
 var
@@ -105,7 +106,7 @@ end;
 function SongJson(Song: TSong): UTF8String;
 begin
   Result := '{"artiste":' + JsonStr(Song.Artist) +
-            ',"titre":' + JsonStr(Song.Title) +
+            ',"titre":' + JsonStr(SongListTitle(Song)) +
             ',"duo":' + BoolToStr(Song.isDuet, 'true', 'false') + '}';
 end;
 
@@ -135,7 +136,7 @@ begin
         List := List + SongJson(Upcoming[I]);
       end;
     Json := '{"artiste":' + JsonStr(Song.Artist) +
-            ',"titre":' + JsonStr(Song.Title) +
+            ',"titre":' + JsonStr(SongListTitle(Song)) +
             ',"duo":' + BoolToStr(Song.isDuet, 'true', 'false') +
             ',"mode":' + JsonStr(Mode) +
             ',"dossier":' + JsonStr(Folder) +

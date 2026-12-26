@@ -579,6 +579,9 @@ begin
     for I := 0 to High(JukeboxSongsList) do
     begin
       SongD := CatSongs.Song[JukeboxSongsList[I]].ArtistASCII + ' - ' + CatSongs.Song[JukeboxSongsList[I]].TitleASCII;
+      // "duo" finds the duets
+      if (CatSongs.Song[JukeboxSongsList[I]].isDuet) then
+        SongD := SongD + ' - duo';
 
       if (UTF8ContainsStr(SongD, Filter)) then
       begin
@@ -2717,19 +2720,16 @@ var
 begin
   Requests := SoireeTakeRequests;
   for R := 0 to High(Requests) do
-    for I := 0 to High(CatSongs.Song) do
+  begin
+    I := FindSongByListTitle(Requests[R].Artist, Requests[R].Title, true);
+    if (I <> -1) then
     begin
       Song := CatSongs.Song[I];
-      if (not Song.Main) and
-         (UTF8CompareText(Trim(Song.Artist), Requests[R].Artist) = 0) and
-         (UTF8CompareText(Trim(Song.Title), Requests[R].Title) = 0) then
-      begin
-        // only added if not in the list yet
-        AddSongToJukeboxList(I);
-        Log.LogStatus('Song requested from the evening page: ' + Song.Artist + ' - ' + Song.Title, 'Jukebox');
-        Break;
-      end;
+      // only added if not in the list yet
+      AddSongToJukeboxList(I);
+      Log.LogStatus('Song requested from the evening page: ' + Song.Artist + ' - ' + SongListTitle(Song), 'Jukebox');
     end;
+  end;
 end;
 
 function TScreenJukebox.HasNextSong: boolean;
@@ -3495,6 +3495,71 @@ begin
   Statics[JukeboxStaticActualSongCover].Texture.Alpha := 1;
 end;
 
+const
+  DUET_COLUMN_WIDTH = 50; // on the right of the song list
+  DUET_BOX_SIZE     = 13;
+
+// cuts the text of a song entry that would run into the duet column
+procedure FitSongEntry(Entry: TButton);
+var
+  Line: UTF8String;
+  MaxWidth: real;
+begin
+  MaxWidth := Entry.Texture.X + Entry.Texture.W - DUET_COLUMN_WIDTH - 5 - Entry.Text[0].X;
+  Line := Entry.Text[0].Text;
+
+  SetFontFamily(Entry.Text[0].Font);
+  SetFontStyle(Entry.Text[0].Style);
+  SetFontSize(Entry.Text[0].Size);
+  SetFontItalic(false);
+  if (TextWidth(Line) <= MaxWidth) then
+    Exit;
+
+  while (Line <> '') and (TextWidth(Line + '...') > MaxWidth) do
+    Line := UTF8Copy(Line, 1, LengthUTF8(Line) - 1);
+  Entry.Text[0].Text := TrimRight(Line) + '...';
+end;
+
+// title of the duet column, above the first song entry
+procedure DrawDuetColumnTitle(Entry: TButton);
+const
+  TITLE_SIZE = 14;
+var
+  Caption: UTF8String;
+begin
+  Caption := Language.Translate('JUKEBOX_DUET_COLUMN');
+  ResetFont;
+  SetFontFamily(0);
+  SetFontStyle(ftBold);
+  SetFontItalic(false);
+  SetFontSize(TITLE_SIZE);
+  SetFontColor(1, 1, 1, 1);
+  SetFontPos(Entry.Texture.X + Entry.Texture.W - (DUET_COLUMN_WIDTH + TextWidth(Caption)) / 2,
+    Entry.Texture.Y - TITLE_SIZE - 1);
+  PrintText(Caption);
+end;
+
+// check box of a song entry, checked for a duet
+procedure DrawDuetBox(Entry: TButton; Checked: boolean);
+var
+  X, Y, Alpha: real;
+begin
+  X := Entry.Texture.X + Entry.Texture.W - (DUET_COLUMN_WIDTH + DUET_BOX_SIZE) / 2;
+  Y := Entry.Texture.Y + (Entry.Texture.H - DUET_BOX_SIZE) / 2;
+  if (Checked) then
+    Alpha := 1
+  else
+    Alpha := 0.35;
+
+  Renderer.Blend := true;
+  Renderer.DrawBoundedBox(X, Y, X + DUET_BOX_SIZE, Y + DUET_BOX_SIZE, 0, 2, 1, 1, 1, Alpha);
+  if (Checked) then
+  begin
+    Renderer.DrawLine(X + 2.5, Y + 6.5, X + 5.5, Y + 10, 0, 3, 1, 1, 1, 1);
+    Renderer.DrawLine(X + 5.5, Y + 10, X + 10.5, Y + 3, 0, 3, 1, 1, 1, 1);
+  end;
+end;
+
 procedure TScreenJukebox.DrawPlaylist;
 var
   Report: string;
@@ -3540,6 +3605,8 @@ begin
     Button[JukeboxOptions].Draw;
     Button[JukeboxSongListFixPin].Draw;
     Button[JukeboxPlayPause].Draw;
+
+    DrawDuetColumnTitle(Button[SongDescription[0]]);
 
     for I := 0 to 9 do
     begin
@@ -3592,7 +3659,10 @@ begin
 
         Button[SongDescription[I]].Text[0].Text := SongDesc;
         Button[SongDescription[I]].Text[1].Text := TimeString;
+        FitSongEntry(Button[SongDescription[I]]);
         Button[SongDescription[I]].Draw;
+        if (I <= Max) then
+          DrawDuetBox(Button[SongDescription[I]], CatSongs.Song[JukeboxVisibleSongs[I + ListMin]].isDuet);
       except
         on E : Exception do
         begin

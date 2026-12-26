@@ -106,6 +106,13 @@ type
   var
     PlayListMan:  TPlaylistManager;
 
+{ A song and its duet version can have the same artist and title. In playlists,
+  requests and the evening page, the duet is written "Title - DUO". }
+function SongListTitle(Song: TSong): UTF8String;
+{ Index in CatSongs of the song that is written this way, -1 if there is none.
+  Without "- DUO", the solo version is preferred. }
+function FindSongByListTitle(const Artist, Title: UTF8String; IgnoreCase: boolean = false): integer;
+
 
 implementation
 
@@ -118,6 +125,65 @@ uses
   UGraphic,
   UThemes,
   UUnicodeUtils;
+
+const
+  DUET_SUFFIX = ' - DUO';
+
+function HasDuetSuffix(const Title: UTF8String): boolean;
+begin
+  Result := (Length(Title) > Length(DUET_SUFFIX)) and
+    (UpperCase(Copy(Title, Length(Title) - Length(DUET_SUFFIX) + 1, MaxInt)) = DUET_SUFFIX);
+end;
+
+function SongListTitle(Song: TSong): UTF8String;
+begin
+  Result := Song.Title;
+  if (Song.isDuet) and (not HasDuetSuffix(Trim(Result))) then
+    Result := Trim(Result) + DUET_SUFFIX;
+end;
+
+function FindSongByListTitle(const Artist, Title: UTF8String; IgnoreCase: boolean): integer;
+var
+  I: integer;
+  BaseTitle: UTF8String;
+  Song: TSong;
+
+  function Same(const A, B: UTF8String): boolean;
+  begin
+    if (IgnoreCase) then
+      Result := (UTF8CompareText(Trim(A), Trim(B)) = 0)
+    else
+      Result := (A = B);
+  end;
+
+begin
+  Result := -1;
+  BaseTitle := '';
+  if (HasDuetSuffix(Title)) then
+    BaseTitle := Trim(Copy(Title, 1, Length(Title) - Length(DUET_SUFFIX)));
+
+  for I := 0 to High(CatSongs.Song) do
+  begin
+    Song := CatSongs.Song[I];
+    if (Song.Main) or (not Same(Song.Artist, Artist)) then
+      Continue;
+
+    if (Same(Song.Title, Title)) then
+    begin
+      if (not Song.isDuet) or (BaseTitle <> '') then
+      begin
+        Result := I;
+        Exit;
+      end;
+      // a duet, but the solo version may follow
+      if (Result = -1) then
+        Result := I;
+    end
+    else if (Result = -1) and (BaseTitle <> '') and (Song.isDuet) and
+            (Same(Song.Title, BaseTitle)) then
+      Result := I;
+  end;
+end;
 
 //----------
 //Create - Construct Class - Dummy for now
@@ -172,21 +238,6 @@ end;
 //----------
 function TPlayListManager.LoadPlayList(Index: Cardinal; const Filename: IPath): Boolean;
 
-  function FindSong(Artist, Title: UTF8String): Integer;
-  var I: Integer;
-  begin
-    Result := -1;
-
-    For I := low(CatSongs.Song) to high(CatSongs.Song) do
-    begin
-      if (CatSongs.Song[I].Title = Title) and (CatSongs.Song[I].Artist = Artist) then
-      begin
-        Result := I;
-        Break;
-      end;
-    end;
-  end;
-
 var
   TextStream: TTextFileStream;
   Line: UTF8String;
@@ -239,7 +290,7 @@ begin
         //Song Entry
         else
         begin
-          SongID := FindSong(Trim(copy(Line, 1, PosDelimiter - 1)), Trim(copy(Line, PosDelimiter + 1, Length(Line) - PosDelimiter)));
+          SongID := FindSongByListTitle(Trim(copy(Line, 1, PosDelimiter - 1)), Trim(copy(Line, PosDelimiter + 1, Length(Line) - PosDelimiter)));
           if (SongID <> -1) then
           begin
             Len := Length(PlayLists[Index].Items);
@@ -586,7 +637,7 @@ begin
     SetLength(Playlists[P].Items, Len + 1);
 
     Playlists[P].Items[Len].SongID  := SongID;
-    Playlists[P].Items[Len].Title   := CatSongs.Song[SongID].Title;
+    Playlists[P].Items[Len].Title   := SongListTitle(CatSongs.Song[SongID]);
     Playlists[P].Items[Len].Artist  := CatSongs.Song[SongID].Artist;
 
     //Save Changes
@@ -681,22 +732,8 @@ begin
 end;
 
 function TPlayListManager.FindSongIndexByNames(const Artist, Title: UTF8String): Integer;
-var
-  I: Integer;
 begin
-  Result := -1;
-
-  for I := Low(CatSongs.Song) to High(CatSongs.Song) do
-  begin
-    if CatSongs.Song[I].Main then
-      Continue;
-
-    if (CatSongs.Song[I].Artist = Artist) and (CatSongs.Song[I].Title = Title) then
-    begin
-      Result := I;
-      Exit;
-    end;
-  end;
+  Result := FindSongByListTitle(Artist, Title);
 end;
 
 procedure TPlayListManager.MoveSongIndex(const OldIndex, NewIndex: Integer);
