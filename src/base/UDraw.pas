@@ -1152,7 +1152,7 @@ begin
 
       // retrieve the width of the upper lyrics line on the display
       if (LyricEngine.GetUpperLine() <> nil) then
-        LineWidth := LyricEngine.GetUpperLine().Width
+        LineWidth := LyricEngine.GetUpperLine().FirstRowWidth
       else
         LineWidth := 0;
 
@@ -1199,7 +1199,8 @@ end;
 procedure SingDrawLyricHelperJukebox(Left, LyricsMid: real);
 begin
   SingDrawLyricHelperJukeboxTrack(Left, LyricsMid, 0, ScreenJukebox.Lyrics,
-    Theme.LyricBarJukebox.IndicatorYOffset + ScreenJukebox.Lyrics.UpperLineY,
+    Theme.LyricBarJukebox.IndicatorYOffset + ScreenJukebox.Lyrics.UpperLineY +
+    ScreenJukebox.Lyrics.GetUpperRowOffset(),
     ScreenJukebox.LyricHelper);
 end;
 
@@ -1567,7 +1568,8 @@ begin
 
         // lyric helper of singer 2, so that singer 2 can also get ready to sing
         SingDrawLyricHelperJukeboxTrack(NR.Left, NR.WMid, 1, DuetEngine,
-          Theme.LyricBarDuetP1.IndicatorYOffset + DuetEngine.UpperLineY, ColP2);
+          Theme.LyricBarDuetP1.IndicatorYOffset + DuetEngine.UpperLineY +
+          DuetEngine.GetUpperRowOffset(), ColP2);
       end
       else
       begin

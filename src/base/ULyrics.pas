@@ -46,6 +46,7 @@ type
   PLyricWord = ^TLyricWord;
   TLyricWord = record
     X:          real;     // left corner
+    Row:        integer;  // row of the line this word is drawn in (0: first row)
     Width:      real;     // width
     Start:      Longint; // start of the word in quarters (beats)
     Length:     Longint; // length of the word in quarters
@@ -58,7 +59,9 @@ type
     public
       Text:           UTF8String;   // text
       Width:          real;         // width
-      Height:         real;         // height
+      Height:         real;         // height (of one row)
+      Rows:           integer;      // number of rows (2 if a long line was wrapped)
+      FirstRowWidth:  real;         // width of the first row
       Words:          TLyricWordArray;   // words in this line
       CurWord:        integer;      // current active word idx (only valid if line is active)
       Start:          integer;      // start of this line in quarters (Note: negative start values are possible due to gap)
@@ -83,9 +86,15 @@ type
 
       QueueFull:      boolean;       // set to true if the queue is full and a line will be replaced with the next AddLine
       LCounter:       integer;       // line counter
+      FScale:         real;          // size of the lyrics (1: size of the lyric bar)
 
       // Some helper procedures for lyric drawing
       procedure DrawLyrics (Beat: real);
+      procedure SetScale(Value: real);
+      function GetLineBlockHeight(LyricLine: TLyricLine; LineH: real): real;
+      procedure GetLinePositions(out UpperY, LowerY: real);
+      procedure UpdateWordPositions(LyricLine: TLyricLine);
+      procedure WrapLine(LyricLine: TLyricLine; RequestWidth, RequestHeight: real);
       procedure UpdateLineMetrics(LyricLine: TLyricLine) overload;
       procedure DrawLyricsWords(LyricLine: TLyricLine; X, Y: real; StartWord, EndWord: integer);
       procedure DrawLyricsLine(X, W, Y, H: real; Line: TLyricLine; Beat: real);
@@ -129,6 +138,10 @@ type
       property IsQueueFull: boolean read QueueFull;  // line in queue?
       property LineCounter: integer read LCounter;   // lines that were progressed so far (after last clear)
 
+      // size of the lyrics, 1 is the size of the lyric bar. With a bigger size
+      // the lines grow upwards, and lines that are too long use two rows.
+      property Scale: real read FScale write SetScale;
+
       procedure AddLine(Line: PLine);              // adds a line to the queue, if there is space
       procedure Draw (Beat: real);                 // draw the current (active at beat) lyrics
 
@@ -137,6 +150,11 @@ type
 
       function GetUpperLine(): TLyricLine;
       function GetLowerLine(): TLyricLine;
+
+      // y-offset from UpperLineY to the first row of the upper line as it is drawn
+      // (0 if Scale is 1)
+      function GetUpperRowOffset(): real;
+
       procedure UpdateLineMetrics() overload;
 
       function GetUpperLineIndex(): integer;
@@ -180,6 +198,8 @@ begin
 
   Text      := '';
   Width     := 0;
+  Rows      := 1;
+  FirstRowWidth := 0;
 
   // duet mode: players of that line (default: all)
   Players   := $FF;
@@ -199,6 +219,7 @@ begin
   inherited Create();
 
   BPM := 0;
+  FScale := 1;
   LCounter := 0;
   QueueFull := False;
 
@@ -349,9 +370,64 @@ end;
  * Main Drawing procedure.
  *}
 procedure TLyricEngine.DrawLyrics(Beat: real);
+var
+  UpperY, LowerY: real;
 begin
-  DrawLyricsLine(UpperLineX, UpperLineW, UpperLineY, UpperLineH, UpperLine, Beat);
-  DrawLyricsLine(LowerLineX, LowerLineW, LowerLineY, LowerLineH, LowerLine, Beat);
+  GetLinePositions(UpperY, LowerY);
+  DrawLyricsLine(UpperLineX, UpperLineW, UpperY, GetLineBlockHeight(UpperLine, UpperLineH), UpperLine, Beat);
+  DrawLyricsLine(LowerLineX, LowerLineW, LowerY, GetLineBlockHeight(LowerLine, LowerLineH), LowerLine, Beat);
+end;
+
+{**
+ * Sets the size of the lyrics and applies it to the lines already in the queue.
+ *}
+procedure TLyricEngine.SetScale(Value: real);
+begin
+  if (Value = FScale) then
+    Exit;
+
+  FScale := Value;
+  UpdateLineMetrics();
+end;
+
+{**
+ * Height a line needs on the screen, including all of its rows.
+ * @param LineH: height of the line in the lyric bar
+ *}
+function TLyricEngine.GetLineBlockHeight(LyricLine: TLyricLine; LineH: real): real;
+begin
+  Result := LineH * FScale + (LyricLine.Rows - 1) * LyricLine.Height;
+end;
+
+{**
+ * Calculates the y-positions of both lines. Bigger lyrics keep the bottom of the
+ * lyric bar and grow upwards, but do not leave the screen at the top.
+ *}
+procedure TLyricEngine.GetLinePositions(out UpperY, LowerY: real);
+const
+  TopMargin = 5;
+var
+  UpperBlockH: real;
+begin
+  UpperY := UpperLineY;
+  LowerY := LowerLineY;
+
+  if (FScale = 1) then
+    Exit;
+
+  UpperBlockH := GetLineBlockHeight(UpperLine, UpperLineH);
+  LowerY := LowerLineY + LowerLineH - GetLineBlockHeight(LowerLine, LowerLineH);
+  UpperY := Max(LowerY - UpperBlockH, Min(UpperLineY, TopMargin));
+  LowerY := UpperY + UpperBlockH;
+end;
+
+function TLyricEngine.GetUpperRowOffset(): real;
+var
+  UpperY, LowerY: real;
+begin
+  GetLinePositions(UpperY, LowerY);
+  // the first row is higher than the lyric bar: keep the same middle
+  Result := UpperY - UpperLineY + UpperLineH * (FScale - 1) / 2;
 end;
 
 
@@ -380,21 +456,16 @@ begin
   begin
     CurWord := @LyricLine.Words[I];
     SetFontItalic(CurWord.Freestyle);
-    SetFontPos(PosX + CurWord.X, Y);
+    SetFontPos(PosX + CurWord.X, Y + CurWord.Row * LyricLine.Height);
     PrintText(CurWord.Text);
   end;
 end;
 
 procedure TLyricEngine.UpdateLineMetrics(LyricLine: TLyricLine);
 var
-  I: integer;
-  PosX: real;
-  TextSoFar: UTF8String;
-  CurWord: PLyricWord;
   RequestWidth, RequestHeight: real;
 begin
-  PosX := 0;
-  TextSoFar := '';
+  LyricLine.Rows := 1;
 
   // setup font
   SetFontFamily(FontFamily);
@@ -417,9 +488,17 @@ begin
   //end;
 
   // set font size to a reasonable value
-  LyricLine.Height := RequestHeight * 0.9;
+  LyricLine.Height := RequestHeight * FScale * 0.9;
   SetFontSize(LyricLine.Height);
   LyricLine.Width := TextWidth(LyricLine.Text);
+
+  // bigger lyrics: use two rows for a line that is too long for one
+  if (FScale > 1) and (LyricLine.Width > RequestWidth) then
+  begin
+    WrapLine(LyricLine, RequestWidth, LyricLine.Height);
+    if (LyricLine.Rows > 1) then
+      Exit;
+  end;
 
   // change font-size to fit into the lyric bar
   if (LyricLine.Width > RequestWidth) then
@@ -433,10 +512,28 @@ begin
     LyricLine.Width := TextWidth(LyricLine.Text);
   end;
 
-  // calc word positions and widths
+  UpdateWordPositions(LyricLine);
+  LyricLine.FirstRowWidth := LyricLine.Width;
+end;
+
+{**
+ * Calculates the positions and widths of the words for the current font size,
+ * with the whole line in one row.
+ *}
+procedure TLyricEngine.UpdateWordPositions(LyricLine: TLyricLine);
+var
+  I: integer;
+  PosX: real;
+  TextSoFar: UTF8String;
+  CurWord: PLyricWord;
+begin
+  PosX := 0;
+  TextSoFar := '';
+
   for I := 0 to High(LyricLine.Words) do
   begin
     CurWord := @LyricLine.Words[I];
+    CurWord.Row := 0;
 
     // - if current word is italic but not the next word get the width of the
     // italic font to avoid overlapping.
@@ -457,10 +554,93 @@ begin
   end;
 end;
 
+{**
+ * Splits a line that is too long into two rows of about the same width, between
+ * two words. The line stays in one row if it has no space to split it at, or if
+ * its text would not be bigger in two rows.
+ * @param RequestHeight: font size to use if the rows are not too long for it
+ *}
+procedure TLyricEngine.WrapLine(LyricLine: TLyricLine; RequestWidth, RequestHeight: real);
+var
+  I, SplitWord: integer;
+  LineWidth: real;     // width of the line in one row
+  MaxWidth: real;      // width of the longest row
+  BestWidth: real;
+  Row2X, Row2W: real;  // start (without leading space) and width of the second row
+
+  function StartsRow(Index: integer): boolean;
+  var
+    Prev: UTF8String;
+  begin
+    Prev := LyricLine.Words[Index - 1].Text;
+    Result := (Copy(LyricLine.Words[Index].Text, 1, 1) = ' ') or
+              (Copy(Prev, Length(Prev), 1) = ' ');
+  end;
+
+  procedure MeasureRow2(Index: integer);
+  begin
+    Row2X := LyricLine.Words[Index].X;
+    if (Copy(LyricLine.Words[Index].Text, 1, 1) = ' ') then
+      Row2X := Row2X + TextWidth(' ');
+    Row2W := LineWidth - Row2X;
+  end;
+
+begin
+  UpdateWordPositions(LyricLine);
+  LineWidth := LyricLine.Width;
+
+  // find the split with the shortest rows
+  SplitWord := -1;
+  BestWidth := LineWidth;
+  for I := 1 to High(LyricLine.Words) do
+  begin
+    if StartsRow(I) then
+    begin
+      MeasureRow2(I);
+      MaxWidth := Max(LyricLine.Words[I].X, Row2W);
+      if (MaxWidth < BestWidth) then
+      begin
+        BestWidth := MaxWidth;
+        SplitWord := I;
+      end;
+    end;
+  end;
+
+  if (SplitWord = -1) then
+    Exit;
+
+  // the rows are still too long: reduce the font size
+  if (BestWidth > RequestWidth) then
+  begin
+    LyricLine.Height := Max(1, Trunc(RequestHeight * (RequestWidth / BestWidth)));
+    SetFontSize(LyricLine.Height);
+    LineWidth := TextWidth(LyricLine.Text);
+    UpdateWordPositions(LyricLine);
+  end;
+
+  MeasureRow2(SplitWord);
+  LyricLine.Rows := 2;
+  LyricLine.FirstRowWidth := LyricLine.Words[SplitWord].X;
+  LyricLine.Width := Max(LyricLine.FirstRowWidth, Row2W);
+
+  // center both rows
+  for I := 0 to High(LyricLine.Words) do
+  begin
+    if (I < SplitWord) then
+      LyricLine.Words[I].X := LyricLine.Words[I].X + (LyricLine.Width - LyricLine.FirstRowWidth) / 2
+    else
+    begin
+      LyricLine.Words[I].X := LyricLine.Words[I].X - Row2X + (LyricLine.Width - Row2W) / 2;
+      LyricLine.Words[I].Row := 1;
+    end;
+  end;
+end;
+
 procedure TLyricEngine.UpdateLineMetrics();
 begin
   UpdateLineMetrics(UpperLine);
   UpdateLineMetrics(LowerLine);
+  UpdateLineMetrics(QueueLine);
 end;
 
 
@@ -546,7 +726,7 @@ begin
 
   // center lyrics
   LyricX := X + (W - Line.Width) / 2;
-  LyricY := Y + (H - Line.Height) / 2;
+  LyricY := Y + (H - Line.Rows * Line.Height) / 2;
   // get lyrics effect
 
   if (Display.CurrentScreen = @ScreenJukebox) or (Display.CurrentScreen = @ScreenOptionsJukebox) then
@@ -629,7 +809,7 @@ begin
     else
       SetFontColor(LineColor_act.R, LineColor_act.G ,LineColor_act.B, Alpha);
 
-    DrawLyricsWords(Line, LyricX, LyricY, 0, Line.CurWord-1);
+    DrawLyricsWords(Line, LyricX + Line.Words[0].X, LyricY, 0, Line.CurWord-1);
 
     // draw rest of sentence (without current word)
     SetFontColor(LineColor_en.R, LineColor_en.G ,LineColor_en.B, Alpha);
@@ -707,7 +887,7 @@ begin
     if (LyricsEffect = lfxBall) then
     begin
       DrawBall(LyricX + CurWord.X + CurWord.Width * Progress,
-               LyricY - 15 - 15*sin(Progress * Pi), Alpha);
+               LyricY + CurWord.Row * Line.Height - 15 - 15*sin(Progress * Pi), Alpha);
     end;
 
   end
@@ -732,7 +912,7 @@ begin
       SetFontColor(LineColor_dis.R, LineColor_dis.G ,LineColor_dis.B, Alpha);
     end;
 
-    DrawLyricsWords(Line, LyricX, LyricY, 0, High(Line.Words));
+    DrawLyricsWords(Line, LyricX + Line.Words[0].X, LyricY, 0, High(Line.Words));
 
   end;
 
