@@ -545,6 +545,9 @@ type
     RepeatSongList:       TThemeButton;
     SongListOrder:        TThemeButton;
     RandomSongList:       TThemeButton;
+    FilterDecade:         TThemeButton;
+    FilterLanguage:       TThemeButton;
+    FilterDuets:          TThemeButton;
     Lyric:                TThemeButton;
     Options:              TThemeButton;
     SongListClose:        TThemeButton;
@@ -1619,6 +1622,9 @@ begin
       ThemeLoadButton(Jukebox.SongListPlayPause, 'JukeboxPlayPause');
       ThemeLoadButton(Jukebox.SongListOrder, 'JukeboxSort');
       ThemeLoadButton(Jukebox.RandomSongList, 'JukeboxRandom');
+      ThemeLoadButton(Jukebox.FilterDecade, 'JukeboxFilterDecade');
+      ThemeLoadButton(Jukebox.FilterLanguage, 'JukeboxFilterLanguage');
+      ThemeLoadButton(Jukebox.FilterDuets, 'JukeboxFilterDuets');
       ThemeLoadButton(Jukebox.Lyric, 'JukeboxLyric');
       ThemeLoadButton(Jukebox.SongListClose, 'JukeboxSongListClose');
       ThemeLoadButton(Jukebox.Options, 'JukeboxOptions');

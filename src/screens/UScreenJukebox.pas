@@ -40,6 +40,7 @@ uses
   UGraphicClasses,
   UHookableEvent,
   UIni,
+  UJukeboxFilter,
   ULyrics,
   UMenu,
   UMusic,
@@ -141,6 +142,9 @@ type
     JukeboxRepeatSongList: integer;
     JukeboxSongListOrder:  integer;
     JukeboxRandomSongList: integer;
+    JukeboxFilterDecade:   integer;
+    JukeboxFilterLanguage: integer;
+    JukeboxFilterDuets:    integer;
     JukeboxListText:       integer;
     JukeboxCountText:      integer;
     JukeboxLyric:          integer;
@@ -149,13 +153,15 @@ type
     JukeboxSongListFixPin: integer;
     JukeboxPlayPause:      integer;
 
-    Filter:         UTF8String;
+    Filter:         UTF8String;     // text of the search
+    SongFilter:     TJukeboxFilter; // decade, language and duets
 
     FindSongList:   boolean;
     RepeatSongList: boolean;
     RandomMode:     boolean;
     OrderMode:      boolean;
     OrderType:      integer;
+    SongListSorted: boolean; // the user chose an order, keep it when the list is filtered
 
     fShowVisualization: boolean;
     fShowWebcam:        boolean;
@@ -182,6 +188,11 @@ type
     procedure PlayMusicAnnounced(ID: integer);
     procedure UpdateUpNext;
     procedure DrawUpNext;
+
+    procedure LocateCurrentSong;
+    procedure ApplySongFilter;
+    procedure UpdateFilterButtons;
+    procedure SetFilterCaption(ButtonID: integer; const Caption: UTF8String);
 
   public
     UpNextActive: boolean; // the announcement is on screen, the song waits
@@ -565,41 +576,44 @@ end;
 procedure TScreenJukebox.FilterSongList(Filter: UTF8String);
 var
   I: integer;
+  Song: TSong;
   SongD: UTF8String;
 begin
+  Filter := LowerCase(TransliterateToASCII(UTF8Decode(Filter)));
 
-  if (Filter <> '') then
+  SetLength(JukeboxVisibleSongs, 0);
+  for I := 0 to High(JukeboxSongsList) do
   begin
-    Filter := LowerCase(TransliterateToASCII(UTF8Decode(Filter)));
+    Song := CatSongs.Song[JukeboxSongsList[I]];
+    if (not FilterMatches(SongFilter, Song)) then
+      Continue;
 
-    SetLength(JukeboxVisibleSongs, 0);
-    for I := 0 to High(JukeboxSongsList) do
+    if (Filter <> '') then
     begin
-      SongD := CatSongs.Song[JukeboxSongsList[I]].ArtistASCII + ' - ' + CatSongs.Song[JukeboxSongsList[I]].TitleASCII;
+      SongD := Song.ArtistASCII + ' - ' + Song.TitleASCII;
       // "duo" finds the duets
-      if (CatSongs.Song[JukeboxSongsList[I]].isDuet) then
+      if (Song.isDuet) then
         SongD := SongD + ' - duo';
-
-      if (UTF8ContainsStr(SongD, Filter)) then
-      begin
-        SetLength(JukeboxVisibleSongs, Length(JukeboxVisibleSongs) + 1);
-        JukeboxVisibleSongs[High(JukeboxVisibleSongs)] := JukeboxSongsList[I];
-      end;
+      if (not UTF8ContainsStr(SongD, Filter)) then
+        Continue;
     end;
-  end
-  else
+
+    SetLength(JukeboxVisibleSongs, Length(JukeboxVisibleSongs) + 1);
+    JukeboxVisibleSongs[High(JukeboxVisibleSongs)] := JukeboxSongsList[I];
+  end;
+
+  // without a search this is the list that is played: it must be random or
+  // sorted again
+  if (Filter = '') then
   begin
-    SetLength(JukeboxVisibleSongs, 0);
-
-    for I := 0 to High(JukeboxSongsList) do
-    begin
-      SetLength(JukeboxVisibleSongs, Length(JukeboxVisibleSongs) + 1);
-      JukeboxVisibleSongs[High(JukeboxVisibleSongs)] := JukeboxSongsList[I];
-    end;
-
-    // back to the whole list: it must be random again
     if (RandomMode) then
-      RandomList();
+      RandomList()
+    else
+    begin
+      if (OrderMode) and (SongListSorted) then
+        SongListSort(OrderType);
+      LocateCurrentSong;
+    end;
   end;
 
   ActualInteraction := 0;
@@ -607,6 +621,46 @@ begin
   ListMin := 0;
 
   Button[SongDescription[0]].SetSelect(false);
+end;
+
+// finds the place of the current song in the list. If the filters hide it, the
+// next song is the first one of the list.
+procedure TScreenJukebox.LocateCurrentSong;
+var
+  I: integer;
+begin
+  CurrentSongList := -1;
+  for I := 0 to High(JukeboxVisibleSongs) do
+    if (JukeboxVisibleSongs[I] = CurrentSongID) then
+    begin
+      CurrentSongList := I;
+      Break;
+    end;
+end;
+
+// shows and plays only the songs of the decade, language and duet filters
+procedure TScreenJukebox.ApplySongFilter;
+begin
+  LastTick := SDL_GetTicks();
+  UpdateFilterButtons;
+  FilterSongList(Filter);
+end;
+
+procedure TScreenJukebox.SetFilterCaption(ButtonID: integer; const Caption: UTF8String);
+begin
+  // a theme without the filter buttons has no texts for them
+  if (Length(Button[ButtonID].Text) > 0) then
+    Button[ButtonID].Text[0].Text := Caption;
+end;
+
+procedure TScreenJukebox.UpdateFilterButtons;
+begin
+  SetFilterCaption(JukeboxFilterDecade, FilterDecadeCaption(SongFilter));
+  SetFilterCaption(JukeboxFilterLanguage, FilterLanguageCaption(SongFilter));
+
+  Button[JukeboxFilterDecade].SetSelect(SongFilter.Decade <> ANY_DECADE);
+  Button[JukeboxFilterLanguage].SetSelect(SongFilter.Language <> '');
+  Button[JukeboxFilterDuets].SetSelect(SongFilter.DuetsOnly);
 end;
 
 
@@ -691,6 +745,12 @@ begin
   Initialize(JukeboxSongsList[ALength - 1]);
   SetLength(JukeboxSongsList, ALength - 1);
 
+  // the last song of the filters is gone: show the whole list again
+  if (Length(JukeboxVisibleSongs) = 0) and (Filter = '') and FilterIsActive(SongFilter) then
+  begin
+    SongFilter := NO_JUKEBOX_FILTER;
+    ApplySongFilter;
+  end;
 end;
 
 
@@ -744,7 +804,11 @@ begin
   OrderMode         := true;
   FindSongList      := false;
   Filter            := '';
+  SongFilter        := NO_JUKEBOX_FILTER;
+  SongListSorted    := false;
   ShowLyrics        := true;
+
+  UpdateFilterButtons;
 
   Button[JukeboxSongListOrder].SetSelect(true);
 
@@ -1053,6 +1117,25 @@ begin
             RandomList();
           end;
 
+          // filters: a right click goes back to the previous value
+          if InRegion(X, Y, Button[JukeboxFilterDecade].GetMouseOverArea) then
+          begin
+            FilterStepDecade(SongFilter, JukeboxSongsList, MouseButton <> SDL_BUTTON_RIGHT);
+            ApplySongFilter;
+          end;
+
+          if InRegion(X, Y, Button[JukeboxFilterLanguage].GetMouseOverArea) then
+          begin
+            FilterStepLanguage(SongFilter, JukeboxSongsList, MouseButton <> SDL_BUTTON_RIGHT);
+            ApplySongFilter;
+          end;
+
+          if InRegion(X, Y, Button[JukeboxFilterDuets].GetMouseOverArea) then
+          begin
+            FilterToggleDuets(SongFilter, JukeboxSongsList);
+            ApplySongFilter;
+          end;
+
           if InRegion(X, Y, Button[JukeboxLyric].GetMouseOverArea) then
           begin
             ShowLyrics := not ShowLyrics;
@@ -1191,6 +1274,21 @@ begin
         Button[JukeboxRepeatSongList].SetSelect(true)
       else
         Button[JukeboxRepeatSongList].SetSelect(RepeatSongList);
+
+      if InRegion(X, Y, Button[JukeboxFilterDecade].GetMouseOverArea) then
+        Button[JukeboxFilterDecade].SetSelect(true)
+      else
+        Button[JukeboxFilterDecade].SetSelect(SongFilter.Decade <> ANY_DECADE);
+
+      if InRegion(X, Y, Button[JukeboxFilterLanguage].GetMouseOverArea) then
+        Button[JukeboxFilterLanguage].SetSelect(true)
+      else
+        Button[JukeboxFilterLanguage].SetSelect(SongFilter.Language <> '');
+
+      if InRegion(X, Y, Button[JukeboxFilterDuets].GetMouseOverArea) then
+        Button[JukeboxFilterDuets].SetSelect(true)
+      else
+        Button[JukeboxFilterDuets].SetSelect(SongFilter.DuetsOnly);
 
       if InRegion(X, Y, Button[JukeboxPlayPause].GetMouseOverArea) then
         Button[JukeboxPlayPause].SetSelect(true)
@@ -1456,6 +1554,7 @@ begin
 
   RandomMode := false;
   OrderMode := true;
+  SongListSorted := true;
 
   SongListSort(OrderType);
 end;
@@ -1807,6 +1906,21 @@ begin
             Exit;
           end;
 
+        end;
+
+        // filters of the song list
+        SDLK_D, SDLK_G, SDLK_U:
+        begin
+          if (SongListVisible) and (SDL_ModState = KMOD_LCTRL) then
+          begin
+            case PressedKey of
+              SDLK_D: FilterStepDecade(SongFilter, JukeboxSongsList, true);
+              SDLK_G: FilterStepLanguage(SongFilter, JukeboxSongsList, true);
+              SDLK_U: FilterToggleDuets(SongFilter, JukeboxSongsList);
+            end;
+            ApplySongFilter;
+            Exit;
+          end;
         end;
 
         // repeat songlist
@@ -2240,6 +2354,9 @@ begin
   JukeboxSongListClose := AddButton(Theme.Jukebox.SongListClose);
   JukeboxSongListFixPin := AddButton(Theme.Jukebox.SongListFixPin);
   JukeboxPlayPause := AddButton(Theme.Jukebox.SongListPlayPause);
+  JukeboxFilterDecade := AddButton(Theme.Jukebox.FilterDecade);
+  JukeboxFilterLanguage := AddButton(Theme.Jukebox.FilterLanguage);
+  JukeboxFilterDuets := AddButton(Theme.Jukebox.FilterDuets);
 
   Button[JukeboxFindSong].Selectable := false;
   Button[JukeboxRepeatSongList].Selectable := false;
@@ -2250,6 +2367,9 @@ begin
   Button[JukeboxOptions].Selectable := false;
   Button[JukeboxSongListFixPin].Selectable := false;
   Button[JukeboxPlayPause].Selectable := false;
+  Button[JukeboxFilterDecade].Selectable := false;
+  Button[JukeboxFilterLanguage].Selectable := false;
+  Button[JukeboxFilterDuets].Selectable := false;
 
   Button[JukeboxFindSong].Text[0].Writable := true;
 
@@ -2702,9 +2822,18 @@ begin
 end;
 
 function TScreenJukebox.HasNextSong: boolean;
+var
+  I: integer;
 begin
-  if (Filter <> '') then // Finish goes back to the whole list
-    Result := (Length(JukeboxSongsList) > 1)
+  Result := false;
+  if (Filter <> '') then
+  begin
+    // Finish ends the search: is there another song in the list without it?
+    for I := 0 to High(JukeboxSongsList) do
+      if (JukeboxSongsList[I] <> CurrentSongID) and
+         FilterMatches(SongFilter, CatSongs.Song[JukeboxSongsList[I]]) then
+        Exit(true);
+  end
   else
     Result := (Length(JukeboxVisibleSongs) > 0) and
               (RepeatSongList or (CurrentSongList < High(JukeboxVisibleSongs)));
@@ -3570,6 +3699,9 @@ begin
     Button[JukeboxOptions].Draw;
     Button[JukeboxSongListFixPin].Draw;
     Button[JukeboxPlayPause].Draw;
+    Button[JukeboxFilterDecade].Draw;
+    Button[JukeboxFilterLanguage].Draw;
+    Button[JukeboxFilterDuets].Draw;
 
     DrawDuetColumnTitle(Button[SongDescription[0]]);
 
