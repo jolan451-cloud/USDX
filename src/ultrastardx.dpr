@@ -210,6 +210,7 @@ uses
   UPlaylist         in 'base\UPlaylist.pas',
   UCommandLine      in 'base\UCommandLine.pas',
   URingBuffer       in 'base\URingBuffer.pas',
+  UEveningHistory   in 'base\UEveningHistory.pas',
   USingScores       in 'base\USingScores.pas',
   USingNotes        in 'base\USingNotes.pas',
   UPathUtils        in 'base\UPathUtils.pas',
