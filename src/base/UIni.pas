@@ -245,6 +245,7 @@ type
       // Jukebox
       JukeboxSongMenu: integer;
       JukeboxDuet:     integer; // show both parts of duet songs in the jukebox
+      JukeboxUpNext:   integer; // announce the next song between two songs of the jukebox
 
       JukeboxFont:     integer;
       JukeboxStyle:    integer;
@@ -446,6 +447,8 @@ const
 
   IJukeboxSongMenu: array[0..1] of UTF8String = ('Off', 'On');
   IJukeboxDuet:     array[0..1] of UTF8String = ('Off', 'On');
+  IJukeboxUpNext:   array[0..4] of UTF8String = ('Off', '3 s', '5 s', '8 s', '12 s');
+  IJukeboxUpNextSeconds: array[0..4] of integer = (0, 3, 5, 8, 12);
 
   IColor:         array[0..8] of UTF8String = ('Blue', 'Green', 'Pink', 'Red', 'Violet', 'Orange', 'Yellow', 'Brown', 'Black');
 
@@ -571,6 +574,7 @@ var
   ISingTimebarModeTranslated:      array[0..2] of UTF8String = ('Current', 'Remaining', 'Total');
   IJukeboxTimebarModeTranslated:      array[0..2] of UTF8String = ('Current', 'Remaining', 'Total');
   IJukeboxDuetTranslated:             array[0..1] of UTF8String = ('Off', 'On');
+  IJukeboxUpNextTranslated:           array[0..4] of UTF8String = ('Off', '3 s', '5 s', '8 s', '12 s');
 
   // Recording options
   IChannelPlayerTranslated:    array[0..IMaxPlayerCount] of UTF8String = ('Off', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12');
@@ -955,6 +959,7 @@ begin
 
   IJukeboxDuetTranslated[0]                 := ULanguage.Language.Translate('OPTION_VALUE_OFF');
   IJukeboxDuetTranslated[1]                 := ULanguage.Language.Translate('OPTION_VALUE_ON');
+  IJukeboxUpNextTranslated[0]               := ULanguage.Language.Translate('OPTION_VALUE_OFF');
 
   IAudioOutputBufferSizeTranslated[0] := ULanguage.Language.Translate('OPTION_VALUE_AUTO');
   IAudioOutputBufferSizeTranslated[1] := '256';
@@ -1800,6 +1805,7 @@ begin
 
   JukeboxSongMenu := ReadArrayIndex(IJukeboxSongMenu, IniFile, 'Jukebox', 'SongMenu', IGNORE_INDEX, 'On');
   JukeboxDuet := ReadArrayIndex(IJukeboxDuet, IniFile, 'Jukebox', 'Duet', IGNORE_INDEX, 'On');
+  JukeboxUpNext := ReadArrayIndex(IJukeboxUpNext, IniFile, 'Jukebox', 'UpNext', IGNORE_INDEX, '5 s');
 
 
   JukeboxSingLineColor := ReadArrayIndex(IHexSingColor, IniFile, 'Jukebox', 'SingLineColor', High(IHexSingColor));
@@ -2112,6 +2118,7 @@ begin
     IniFile.WriteString('Jukebox', 'LyricsEffect', ILyricsEffect[JukeboxEffect]);
     IniFile.WriteString('Jukebox', 'LyricsAlpha', ILyricsAlpha[JukeboxAlpha]);
     IniFile.WriteString('Jukebox', 'Duet', IJukeboxDuet[JukeboxDuet]);
+    IniFile.WriteString('Jukebox', 'UpNext', IJukeboxUpNext[JukeboxUpNext]);
 
     if (JukeboxSingLineColor <> High(ISingLineColor)) then
     begin
