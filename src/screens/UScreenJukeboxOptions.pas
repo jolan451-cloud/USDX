@@ -71,6 +71,12 @@ type
       LyricsSizeSelect:  integer; // select slide of the lyrics size
       LyricsSizeChanged: boolean; // lyrics size must be saved in config.ini
 
+      SingingOptions: array [0..1] of UTF8String; // off, on
+      NotesSelect:    integer; // select slide of the notes of the singers
+      ScoreSelect:    integer; // select slide of the score of the singers
+      AppliedNotes:   integer;
+      AppliedScore:   integer;
+
       LineSelect:      integer;
       PropertySelect:  integer;
       LineColorSelect: integer;
@@ -136,6 +142,7 @@ type
     private
       procedure ApplyVocalsVolume;
       procedure ApplyLyricsSize;
+      procedure ApplySinging;
     public
 
       AspectVideoIndex: integer;
@@ -271,19 +278,19 @@ begin
         begin
 
           // default
-          if (Interaction = 13) then
+          if (Interaction = 15) then
           begin
             LoadDefaultOptions;
           end;
 
           // save
-          if (Interaction = 14) then
+          if (Interaction = 16) then
           begin
             SaveSongOptions;
           end;
 
           // close
-          if (Interaction = 15) then
+          if (Interaction = 17) then
           begin
             Visible := false;
             ScreenJukebox.CloseClickTime := SDL_GetTicks;
@@ -598,6 +605,18 @@ begin
   Theme.Jukebox.SongOptionsLyricSizeSlide.oneItemOnly := true;
   LyricsSizeSelect := AddSelectSlide(Theme.Jukebox.SongOptionsLyricSizeSlide, LyricsSizeIndex, LyricsSizeOptions);
 
+  // notes and score of the singers, the same for all songs
+  SingingOptions[0] := Language.Translate('OPTION_VALUE_OFF');
+  SingingOptions[1] := Language.Translate('OPTION_VALUE_ON');
+  Theme.Jukebox.SongOptionsNotesSlide.showArrows  := true;
+  Theme.Jukebox.SongOptionsNotesSlide.oneItemOnly := true;
+  NotesSelect := AddSelectSlide(Theme.Jukebox.SongOptionsNotesSlide, Ini.JukeboxNotes, SingingOptions);
+  Theme.Jukebox.SongOptionsScoreSlide.showArrows  := true;
+  Theme.Jukebox.SongOptionsScoreSlide.oneItemOnly := true;
+  ScoreSelect := AddSelectSlide(Theme.Jukebox.SongOptionsScoreSlide, Ini.JukeboxScore, SingingOptions);
+  AppliedNotes := Ini.JukeboxNotes;
+  AppliedScore := Ini.JukeboxScore;
+
   TexR := AddStatic(Theme.Jukebox.TexR);
   TexG := AddStatic(Theme.Jukebox.TexG);
   TexB := AddStatic(Theme.Jukebox.TexB);
@@ -672,6 +691,12 @@ begin
   SelectsS[VocalsVolumeSelect].SetSelectOpt(VocalsVolumeIndex);
   AppliedVocalsVolume := Ini.VocalsVolume;
 
+  // the notes and the score may have been changed with their keys
+  SelectsS[NotesSelect].SetSelectOpt(Ini.JukeboxNotes);
+  SelectsS[ScoreSelect].SetSelectOpt(Ini.JukeboxScore);
+  AppliedNotes := Ini.JukeboxNotes;
+  AppliedScore := Ini.JukeboxScore;
+
   Interaction := 0;
 end;
 
@@ -695,6 +720,7 @@ begin
   // apply a new vocals volume or lyrics size at once (keyboard or mouse)
   ApplyVocalsVolume;
   ApplyLyricsSize;
+  ApplySinging;
 
   Result := true;
 end;
@@ -722,6 +748,16 @@ begin
     Ini.JukeboxLyricsSize := NewSize;
     ScreenJukebox.UpdateLyricsSize;
     LyricsSizeChanged := true;
+  end;
+end;
+
+procedure TScreenJukeboxOptions.ApplySinging;
+begin
+  if (Ini.JukeboxNotes <> AppliedNotes) or (Ini.JukeboxScore <> AppliedScore) then
+  begin
+    AppliedNotes := Ini.JukeboxNotes;
+    AppliedScore := Ini.JukeboxScore;
+    ScreenJukebox.SingingOptionsChanged;
   end;
 end;
 

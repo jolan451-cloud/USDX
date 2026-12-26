@@ -47,9 +47,9 @@ procedure SingDrawOscilloscope(Position: TThemePosition; NrSound: integer);
 procedure SingDrawNoteLines(Left, Top, Right: real; LineSpacing: integer = 15; LineThickness: single = 1);
 procedure SingDrawNoteLinesForPlayer(Left, Top, Right: real; PlayerIndex, LineSpacing: integer);
 procedure SingDrawLyricHelper(CP: integer; Left, LyricsMid: real);
-procedure SingDrawLine(Left, Top, Right: real; Track, PlayerIndex: integer; LineSpacing: integer = 15);
-procedure SingDrawPlayerLine(Left, Top, W: real; Track, PlayerIndex: integer; LineSpacing: integer = 15);
-procedure SingDrawPlayerBGLine(Left, Top, Right: real; Track, PlayerIndex: integer; LineSpacing: integer = 15);
+procedure SingDrawLine(Left, Top, Right: real; Track, PlayerIndex: integer; LineSpacing: real = 15);
+procedure SingDrawPlayerLine(Left, Top, W: real; Track, PlayerIndex: integer; LineSpacing: real = 15);
+procedure SingDrawPlayerBGLine(Left, Top, Right: real; Track, PlayerIndex: integer; LineSpacing: real = 15);
 
 //Draw Editor NoteLines
 procedure EditDrawLine(X, YBaseNote, W, H: real; Track: integer; NumLines: integer = 10);
@@ -102,6 +102,7 @@ uses
   SysUtils,
   Math,
   UText,
+  UDisplay,
   UGraphic,
   ULog,
   ULyrics,
@@ -552,8 +553,19 @@ begin
     SingDrawNoteLines(Left, Top, Right, LineSpacing);
 end;
 
+// the jukebox has its own options for the notes, and ScreenSing may not exist there
+function AreNotesVisible(Index: integer): boolean;
+begin
+  Result := (Display.CurrentScreen = @ScreenJukebox) or ScreenSing.Settings.NotesVisible[Index];
+end;
+
+function IsInputVisible(): boolean;
+begin
+  Result := (Display.CurrentScreen = @ScreenJukebox) or ScreenSing.Settings.InputVisible;
+end;
+
 // draw blank Notebars
-procedure SingDrawLine(Left, Top, Right: real; Track, PlayerIndex: integer; LineSpacing: integer);
+procedure SingDrawLine(Left, Top, Right: real; Track, PlayerIndex: integer; LineSpacing: real);
 var
   Rec:   TRecR;
   Count: integer;
@@ -563,7 +575,7 @@ var
   ColorR, ColorG, ColorB, A: single;
   GoldenStarPos: real;
 begin
-  if (ScreenSing.settings.NotesVisible[Track]) then
+  if AreNotesVisible(Track) then
   begin
     // the textures start counting at 1, but everything else just starts at 0
     PlayerNumber := PlayerIndex + 1;
@@ -712,7 +724,7 @@ begin
 end;
 
 // draw sung notes
-procedure SingDrawPlayerLine(Left, Top, W: real; Track, PlayerIndex: integer; LineSpacing: integer);
+procedure SingDrawPlayerLine(Left, Top, W: real; Track, PlayerIndex: integer; LineSpacing: real);
 var
   TempR:      real;
   Rec:        TRecR;
@@ -721,7 +733,7 @@ var
 //  R, G, B, A: real;
   NotesH2:    real;
 begin
-  if (ScreenSing.Settings.InputVisible) then
+  if IsInputVisible() then
   begin
     //Log.LogStatus('Player notes', 'SingDraw');
 
@@ -851,7 +863,7 @@ begin
 end;
 
 //draw Note glow
-procedure SingDrawPlayerBGLine(Left, Top, Right: real; Track, PlayerIndex: integer; LineSpacing: integer);
+procedure SingDrawPlayerBGLine(Left, Top, Right: real; Track, PlayerIndex: integer; LineSpacing: real);
 var
   Rec:            TRecR;
   Count:          integer;
@@ -860,7 +872,7 @@ var
   A:          single;
   Texture:        TTexture;
 begin
-  if (ScreenSing.settings.NotesVisible[PlayerIndex]) then
+  if AreNotesVisible(PlayerIndex) then
   begin
     A := sqrt((1 + sin(AudioPlayback.Position * 3)))/2 + 0.05;
 

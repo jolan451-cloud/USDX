@@ -40,6 +40,7 @@ uses
   UGraphicClasses,
   UHookableEvent,
   UIni,
+  UJukeboxSinging,
   ULyrics,
   UMenu,
   UMusic,
@@ -224,6 +225,7 @@ type
     // In duet mode, Lyrics (bottom) shows singer 1 and LyricsDuet shows singer 2.
     LyricsDuet: TLyricEngine;
     DuetActive: boolean; // true if the current song is a duet and duet mode is enabled
+    Singing: TJukeboxSinging; // notes and score of the singers (options)
     LyricsAlpha : real;
     StaticCover: integer;
     LyricHelper: TRGB;
@@ -291,6 +293,8 @@ type
 
     procedure ChangeLyricPosition(N: integer);
     procedure UpdateLyricsSize;
+    procedure SingingOptionsChanged;
+    procedure ToggleSinging(var Option: integer; const Name: UTF8String);
     procedure ChangeVideoWidth(N: integer);
     procedure ChangeVideoHeight(N: integer);
 
@@ -705,13 +709,46 @@ procedure TScreenJukebox.UpdateLyricsSize;
 const
   // biggest size with which the two rows of all lines of both singers fit on the screen
   MaxDuetSize = 160;
+  // same with the notes of both singers between the lyrics
+  MaxDuetSizeWithNotes = 130;
 begin
-  if (DuetActive) then
+  if (DuetActive) and (Ini.JukeboxNotes = 1) then
+    Lyrics.Scale := Min(Ini.JukeboxLyricsSize, MaxDuetSizeWithNotes) / 100
+  else if (DuetActive) then
     Lyrics.Scale := Min(Ini.JukeboxLyricsSize, MaxDuetSize) / 100
   else
     Lyrics.Scale := Ini.JukeboxLyricsSize / 100;
 
   LyricsDuet.Scale := Lyrics.Scale;
+end;
+
+// applies and saves the options of the notes and the score
+procedure TScreenJukebox.SingingOptionsChanged;
+begin
+  Singing.UpdateCapture;
+  UpdateLyricsSize;
+  Ini.SaveJukeboxSinging;
+
+  if (Singing.IsActive) and (not Singing.HasMicrophone) then
+    Singing.ShowMessage(Language.Translate('JUKEBOX_NO_MICROPHONE'));
+end;
+
+// Option: Ini.JukeboxNotes or Ini.JukeboxScore
+procedure TScreenJukebox.ToggleSinging(var Option: integer; const Name: UTF8String);
+var
+  Value: UTF8String;
+begin
+  Option := 1 - Option;
+  if (Option = 1) then
+    Value := 'OPTION_VALUE_ON'
+  else
+    Value := 'OPTION_VALUE_OFF';
+  Value := Language.Translate(Name) + ' : ' + Language.Translate(Value);
+  if (Option = 1) and (not Singing.HasMicrophone) then
+    Value := Value + ' (' + Language.Translate('JUKEBOX_NO_MICROPHONE') + ')';
+
+  SingingOptionsChanged;
+  Singing.ShowMessage(Value);
 end;
 
 procedure TScreenJukebox.ChangeVideoWidth(N: integer);
@@ -1496,6 +1533,8 @@ begin
 end;
 
 procedure TScreenJukebox.ChangeTime(Time: real);
+var
+  Track: integer;
 begin
   LastTick := SDL_GetTicks();
 
@@ -1530,6 +1569,9 @@ begin
   // away, so that the lyrics also follow the jump while the song is paused
   Lyrics.Clear(CurrentSong.BPM);
   LyricsDuet.Clear(CurrentSong.BPM);
+  for Track := 0 to High(CurrentSong.Tracks) do
+    CurrentSong.Tracks[Track].CurrentLine := 0;
+  Singing.PositionChanged;
   SingJukebox(Self);
 end;
 
@@ -1718,6 +1760,19 @@ begin
               if (Assigned(fCurrentVideo)) then
                  fCurrentVideo.Position := CurrentSong.VideoGAP + (CurrentSong.gap / 1000.0 - 5.0);
           end;
+          Exit;
+        end;
+
+        // notes and score of the singers
+        SDLK_N:
+        begin
+          ToggleSinging(Ini.JukeboxNotes, 'JUKEBOX_SONGOPTIONS_NOTES');
+          Exit;
+        end;
+
+        SDLK_C:
+        begin
+          ToggleSinging(Ini.JukeboxScore, 'JUKEBOX_SONGOPTIONS_SCORE');
           Exit;
         end;
 
@@ -2202,6 +2257,8 @@ begin
       Theme.LyricBarDuetP1.LowerX, Theme.LyricBarDuetP1.LowerY, Theme.LyricBarDuetP1.LowerW, Theme.LyricBarDuetP1.LowerH);
   DuetActive := false;
 
+  Singing := TJukeboxSinging.Create;
+
   fLyricsSync := TLyricsSyncSource.Create();
   fMusicSync := TMusicSyncSource.Create();
 
@@ -2294,6 +2351,7 @@ destructor TScreenJukebox.Destroy;
 begin
   Tex_Background.Free;
   LyricsDuet.Free;
+  Singing.Free;
   inherited;
 end;
 
@@ -2395,6 +2453,8 @@ begin
 
   SongMenuVisible := false;
   SongListVisible := true;
+
+  Singing.Open;
 
   Log.LogStatus('End', 'OnShow');
 end;
@@ -2663,6 +2723,7 @@ procedure TScreenJukebox.OnHide;
 begin
   NowPlayingClear;
   SoireeClearReactions;
+  Singing.Close;
   SaveVocalsVolumeIfPending(true);
   UpNextActive := false;
   FreeAndNil(Tex_Background);
@@ -2872,7 +2933,10 @@ begin
   if (UpNextActive) then
     DrawUpNext
   else
+  begin
+    Singing.Draw(Lyrics, LyricsDuet);
     SingDrawJukebox;
+  end;
 
   // check for music finish
   //Log.LogError('Check for music finish: ' + BoolToStr(Music.Finished) + ' ' + FloatToStr(LyricsState.CurrentTime*1000) + ' ' + IntToStr(CurrentSong.Finish));
@@ -2916,7 +2980,10 @@ begin
     DrawSongInfo;
 
   if (ScreenAct = 1) then
+  begin
     DrawVocalsVolume;
+    Singing.DrawMessage;
+  end;
   SaveVocalsVolumeIfPending(false);
 
   // for move song
@@ -2976,7 +3043,6 @@ begin
   if (Filter <> '') then
     EndSongSearch;
 
-  AudioInput.CaptureStop;
   AudioPlayback.Stop;
   AudioPlayback.SetSyncSource(nil);
 
@@ -3213,6 +3279,7 @@ var
   Max: integer;
 begin
   UpNextActive := false;
+  Singing.SongUnloaded;
 
   // background texture (garbage disposal)
   FreeAndNil(Tex_Background);
@@ -3372,6 +3439,7 @@ begin
   DuetActive := (Ini.JukeboxDuet = 1) and CurrentSong.isDuet and
                 (Length(CurrentSong.Tracks) > 1);
   UpdateLyricsSize;
+  Singing.SongLoaded(DuetActive);
 
   // main text
   Lyrics.Clear(CurrentSong.BPM);

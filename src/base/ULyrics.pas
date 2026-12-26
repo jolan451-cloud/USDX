@@ -161,6 +161,9 @@ type
       // (0 if Scale is 1)
       function GetUpperRowOffset(): real;
 
+      // top and bottom of the space both lines need on the screen
+      procedure GetBounds(out Top, Bottom: real);
+
       procedure UpdateLineMetrics() overload;
 
       function GetUpperLineIndex(): integer;
@@ -436,6 +439,14 @@ begin
   Result := UpperY - UpperLineY + UpperLineH * (FScale - 1) / 2;
 end;
 
+
+procedure TLyricEngine.GetBounds(out Top, Bottom: real);
+var
+  LowerY: real;
+begin
+  GetLinePositions(Top, LowerY);
+  Bottom := LowerY + GetLineBlockHeight(LowerLine, LowerLineH);
+end;
 
 {**
  * Draws the Ball over the LyricLine if needed.
