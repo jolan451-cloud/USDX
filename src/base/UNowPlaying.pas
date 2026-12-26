@@ -41,11 +41,21 @@ uses
 type
   TNowPlayingSongs = array of TSong;
 
-{ Upcoming: the next songs of the jukebox list (empty on the sing screen).
+  // state of the jukebox, shown on the remote control page
+  TNowPlayingJukebox = record
+    Upcoming:     TNowPlayingSongs; // the next songs of the list
+    Total:        integer;          // number of songs in the list
+    Paused:       boolean;
+    HasNext:      boolean;          // "next song" is possible
+    HasVocals:    boolean;          // the song has a separate vocals track
+    VocalsVolume: integer;          // percent
+  end;
+
+{ NowPlayingSet is used by the sing screen, NowPlayingSetJukebox by the jukebox.
   The file is only rewritten when its content changes, so this can be
   called often. }
-procedure NowPlayingSet(Song: TSong; const Mode: UTF8String); overload;
-procedure NowPlayingSet(Song: TSong; const Mode: UTF8String; const Upcoming: TNowPlayingSongs; Total: integer); overload;
+procedure NowPlayingSet(Song: TSong; const Mode: UTF8String);
+procedure NowPlayingSetJukebox(Song: TSong; const State: TNowPlayingJukebox);
 procedure NowPlayingClear;
 
 implementation
@@ -92,14 +102,6 @@ begin
   Result := Result + '"';
 end;
 
-procedure NowPlayingSet(Song: TSong; const Mode: UTF8String);
-var
-  None: TNowPlayingSongs;
-begin
-  SetLength(None, 0);
-  NowPlayingSet(Song, Mode, None, 0);
-end;
-
 function SongJson(Song: TSong): UTF8String;
 begin
   Result := '{"artiste":' + JsonStr(Song.Artist) +
@@ -107,7 +109,8 @@ begin
             ',"duo":' + BoolToStr(Song.isDuet, 'true', 'false') + '}';
 end;
 
-procedure NowPlayingSet(Song: TSong; const Mode: UTF8String; const Upcoming: TNowPlayingSongs; Total: integer);
+{ Extra: more JSON members, each one starting with a comma }
+procedure WriteSong(Song: TSong; const Mode, Extra: UTF8String; const Upcoming: TNowPlayingSongs; Total: integer);
 var
   Json, List: UTF8String;
   Stream: TStream;
@@ -137,6 +140,7 @@ begin
             ',"mode":' + JsonStr(Mode) +
             ',"dossier":' + JsonStr(Folder) +
             ',"fichier":' + JsonStr(FileName) +
+            Extra +
             ',"total":' + IntToStr(Max(Total, 0)) +
             ',"a_suivre":[' + List + ']}';
     if (Json = LastJson) and NowPlayingFile.IsFile then
@@ -151,8 +155,27 @@ begin
     LastJson := Json;
   except
     on E: Exception do
-      Log.LogWarn('Could not write en-cours.json: ' + E.Message, 'NowPlayingSet');
+      Log.LogWarn('Could not write en-cours.json: ' + E.Message, 'UNowPlaying');
   end;
+end;
+
+procedure NowPlayingSet(Song: TSong; const Mode: UTF8String);
+var
+  None: TNowPlayingSongs;
+begin
+  SetLength(None, 0);
+  WriteSong(Song, Mode, '', None, 0);
+end;
+
+procedure NowPlayingSetJukebox(Song: TSong; const State: TNowPlayingJukebox);
+var
+  Extra: UTF8String;
+begin
+  Extra := ',"pause":' + BoolToStr(State.Paused, 'true', 'false') +
+           ',"suivante":' + BoolToStr(State.HasNext, 'true', 'false') +
+           ',"voix":' + BoolToStr(State.HasVocals, 'true', 'false') +
+           ',"volume_voix":' + IntToStr(State.VocalsVolume);
+  WriteSong(Song, 'jukebox', Extra, State.Upcoming, State.Total);
 end;
 
 procedure NowPlayingClear;

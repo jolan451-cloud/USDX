@@ -237,6 +237,8 @@ type
     procedure PlayMusic(ID: integer; ShowList: boolean);
     procedure WriteNowPlaying;
     procedure AddRequestedSongs;
+    function HasNextSong: boolean;
+    procedure RunRemoteCommands;
     procedure Play;
     procedure Finish;
     procedure Pause; // toggle pause
@@ -269,6 +271,7 @@ type
     procedure PageUp(N: integer);
 
     procedure ChangeVocalsVolumeByWheel(Delta: integer);
+    procedure ChangeVocalsVolume(NewVolume: integer);
     procedure SaveVocalsVolumeIfPending(Force: boolean);
     procedure DrawVocalsVolume;
 
@@ -2328,18 +2331,56 @@ begin
     end;
 end;
 
+function TScreenJukebox.HasNextSong: boolean;
+begin
+  Result := (Length(JukeboxVisibleSongs) > 0) and
+            (RepeatSongList or (CurrentSongList < High(JukeboxVisibleSongs)));
+end;
+
+// pause, play, next song and vocals volume sent by the remote control page
+procedure TScreenJukebox.RunRemoteCommands;
+var
+  Commands: TRemoteCommands;
+  I: integer;
+begin
+  Commands := SoireeTakeCommands;
+  // too early (the list is not ready) or the jukebox is being left
+  if (Length(Commands) = 0) or (not ShowFinish) or Assigned(Display.NextScreen) or
+     (Length(JukeboxVisibleSongs) = 0) or (CurrentSong = nil) then
+    Exit;
+
+  for I := 0 to High(Commands) do
+    case Commands[I].Action of
+      raPause:
+        if (not Paused) then
+          Pause;
+      raPlay:
+        if Paused then
+          Pause;
+      raNext:
+        // without a next song, Finish would leave the jukebox
+        if HasNextSong then
+          Finish;
+      raVocalsVolume:
+        ChangeVocalsVolume(Commands[I].Value);
+    end;
+
+  // the phone sees the new state at once
+  WriteNowPlaying;
+end;
+
 procedure TScreenJukebox.WriteNowPlaying;
 const
   MAX_UPCOMING = 30;
 var
-  Upcoming: TNowPlayingSongs;
+  State: TNowPlayingJukebox;
   I, Count: integer;
 begin
   LastNowPlayingTick := SDL_GetTicks();
   AddRequestedSongs;
   if (CurrentSong = nil) then
     Exit;
-  SetLength(Upcoming, 0);
+  SetLength(State.Upcoming, 0);
   Count := 0;
   for I := CurrentSongList + 1 to High(JukeboxVisibleSongs) do
   begin
@@ -2347,11 +2388,16 @@ begin
       Break;
     if (I < 0) then
       Continue;
-    SetLength(Upcoming, Count + 1);
-    Upcoming[Count] := CatSongs.Song[JukeboxVisibleSongs[I]];
+    SetLength(State.Upcoming, Count + 1);
+    State.Upcoming[Count] := CatSongs.Song[JukeboxVisibleSongs[I]];
     Inc(Count);
   end;
-  NowPlayingSet(CurrentSong, 'jukebox', Upcoming, Length(JukeboxVisibleSongs));
+  State.Total := Length(JukeboxVisibleSongs);
+  State.Paused := Paused;
+  State.HasNext := HasNextSong;
+  State.HasVocals := AudioPlayback.HasInstrumentalTrack;
+  State.VocalsVolume := Ini.VocalsVolume;
+  NowPlayingSetJukebox(CurrentSong, State);
 end;
 
 function TScreenJukebox.Draw: boolean;
@@ -2363,6 +2409,9 @@ var
   CurLyricsTime: real;
   VideoFrameTime: Extended;
 begin
+  if (ScreenAct = 1) then
+    RunRemoteCommands;
+
   // keep en-cours.json (current song + upcoming songs) in step with the list
   if (SDL_GetTicks() - LastNowPlayingTick > 2000) then
     WriteNowPlaying;
@@ -2646,6 +2695,11 @@ var
 begin
   // keep the volume on the 5 % steps of the options slide
   NewVolume := EnsureRange(Round(Ini.VocalsVolume / VOCALS_VOLUME_WHEEL_STEP) * VOCALS_VOLUME_WHEEL_STEP + Delta, 0, 100);
+  ChangeVocalsVolume(NewVolume);
+end;
+
+procedure TScreenJukebox.ChangeVocalsVolume(NewVolume: integer);
+begin
   if (NewVolume <> Ini.VocalsVolume) then
   begin
     SetVocalsVolumePercent(NewVolume);
