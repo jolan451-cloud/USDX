@@ -184,8 +184,15 @@ type
     procedure UpdateUpNext;
     procedure DrawUpNext;
 
+    // summary of the scores at the end of a song
+    procedure StartResult;
+    procedure UpdateResult;
+
   public
     UpNextActive: boolean; // the announcement is on screen, the song waits
+    ResultActive: boolean; // the scores of the song that ended are on screen
+    ResultElapsed: cardinal; // time in ms the scores are shown, without pauses
+    ResultLastTick: cardinal;
     ShowLyrics:  boolean;
     LyricsStart: boolean;
 
@@ -254,6 +261,7 @@ type
     procedure RunRemoteCommands;
     procedure Play;
     procedure Finish;
+    procedure NextSong(Skipped: boolean); // shows the scores first, if there are any
     procedure Pause; // toggle pause
     procedure StartUpNextSong; // end the announcement and start the song
 
@@ -304,6 +312,11 @@ type
 const
   ID='ID_041';   //for help system
 
+// prints a line centered on CenterX (0: the middle of the screen), made
+// smaller if it is wider than MaxWidth
+procedure PrintCentered(const Line: UTF8String; Y, Size, R, G, B: real;
+  CenterX: real = 0; MaxWidth: real = 740);
+
 implementation
 
 uses
@@ -343,6 +356,8 @@ const
   MAX_TIME_SONGMENU = 3000; // msec
 
   MAX_TIME_SONGOPTIONS = 3000; // msec
+
+  RESULT_SHOW_TIME = 12000; // msec
 
   // vocals volume with the mouse wheel
   VOCALS_VOLUME_WHEEL_STEP = 5;    // percent per wheel step
@@ -1538,6 +1553,10 @@ var
 begin
   LastTick := SDL_GetTicks();
 
+  // the song is over
+  if (ResultActive) then
+    Exit;
+
   AudioPlayback.Position := Time;
 
   // Time is already the position in the song file (#START is included),
@@ -1997,6 +2016,8 @@ begin
             Finish;
             PlayMusic(CurrentSongList, True);
           end
+          else if (ResultActive) then
+            Finish
           else if (UpNextActive) then
             StartUpNextSong;
         end;
@@ -2015,7 +2036,9 @@ begin
         SDLK_RIGHT:
         begin
 
-          if not (SongListVisible) and (CurrentSongList < High(JukeboxVisibleSongs)) then
+          if (not SongListVisible) and (ResultActive or Singing.HasResult(true)) then
+            NextSong(true)
+          else if not (SongListVisible) and (CurrentSongList < High(JukeboxVisibleSongs)) then
           begin
             CurrentSongList := CurrentSongList + 1;
             PlayMusicAnnounced(CurrentSongList);
@@ -2181,8 +2204,8 @@ end;
 // pause mod
 procedure TScreenJukebox.Pause;
 begin
-  // the song has not started yet: only hold the announcement
-  if (UpNextActive) then
+  // the song has not started yet: only hold the announcement (or the scores)
+  if (UpNextActive) or (ResultActive) then
   begin
     Paused := not Paused;
     Button[JukeboxSongMenuPlayPause].SetSelect(Paused);
@@ -2567,10 +2590,8 @@ begin
     StartUpNextSong;
 end;
 
-// prints a line centered on CenterX (0: the middle of the screen), made
-// smaller if it is wider than MaxWidth
 procedure PrintCentered(const Line: UTF8String; Y, Size, R, G, B: real;
-  CenterX: real = 0; MaxWidth: real = 740);
+  CenterX: real; MaxWidth: real);
 var
   Width: real;
 begin
@@ -2721,6 +2742,7 @@ end;
 
 procedure TScreenJukebox.OnHide;
 begin
+  ResultActive := false;
   NowPlayingClear;
   SoireeClearReactions;
   Singing.Close;
@@ -2794,7 +2816,7 @@ begin
       raNext:
         // without a next song, Finish would leave the jukebox
         if HasNextSong then
-          Finish;
+          NextSong(true);
       raVocalsVolume:
         ChangeVocalsVolume(Commands[I].Value);
     end;
@@ -2930,7 +2952,12 @@ begin
       UpdateUpNext;
   end;
 
-  if (UpNextActive) then
+  if (ResultActive) and (ScreenAct = 1) then
+    UpdateResult;
+
+  if (ResultActive) then
+    Singing.DrawResult(ResultElapsed, 1 - ResultElapsed / RESULT_SHOW_TIME, Paused)
+  else if (UpNextActive) then
     DrawUpNext
   else
   begin
@@ -2942,7 +2969,7 @@ begin
   //Log.LogError('Check for music finish: ' + BoolToStr(Music.Finished) + ' ' + FloatToStr(LyricsState.CurrentTime*1000) + ' ' + IntToStr(CurrentSong.Finish));
   // a song that was never started (paused on jukebox start) reports its music as
   // finished: do not skip to the next song while paused
-  if ShowFinish and (not Paused) and (not UpNextActive) then
+  if ShowFinish and (not Paused) and (not UpNextActive) and (not ResultActive) then
   begin
     if (not FinishedMusic) and
        ((CurrentSong.Finish = 0) or
@@ -2958,7 +2985,7 @@ begin
     begin
       if (not FadeOut) and (Screens=1) or (ScreenAct=2) then
       begin
-        Finish;
+        NextSong(false);
       end;
     end;
   end;
@@ -2976,7 +3003,7 @@ begin
   if (ScreenAct = 1) and (ScreenJukebox.SongListVisible or ScreenJukebox.SongMenuVisible) then
     SingDrawJukeboxTimeBar();
 
-  if (not UpNextActive) then
+  if (not UpNextActive) and (not ResultActive) then
     DrawSongInfo;
 
   if (ScreenAct = 1) then
@@ -3034,10 +3061,52 @@ begin
   Result := true;
 end;
 
+procedure TScreenJukebox.NextSong(Skipped: boolean);
+begin
+  if (not ResultActive) and Singing.HasResult(Skipped) then
+    StartResult
+  else
+    Finish;
+end;
+
+procedure TScreenJukebox.StartResult;
+begin
+  // the song may be skipped before its end
+  if (not Paused) then
+  begin
+    LyricsState.Pause();
+    AudioPlayback.Pause;
+    if fCurrentVideo <> nil then
+      fCurrentVideo.Pause;
+  end;
+  Paused := false;
+  Button[JukeboxSongMenuPlayPause].SetSelect(Paused);
+  Button[JukeboxPlayPause].SetSelect(Paused);
+
+  ResultActive := true;
+  ResultElapsed := 0;
+  ResultLastTick := SDL_GetTicks();
+end;
+
+procedure TScreenJukebox.UpdateResult;
+var
+  Tick: cardinal;
+begin
+  Tick := SDL_GetTicks();
+  // on hold, the score still has to reach its final value
+  if (not Paused) or (ResultElapsed < JUKEBOX_RESULT_GROW_TIME) then
+    ResultElapsed := ResultElapsed + (Tick - ResultLastTick);
+  ResultLastTick := Tick;
+
+  if (ResultElapsed >= RESULT_SHOW_TIME) and (not FadeOut) then
+    Finish;
+end;
+
 procedure TScreenJukebox.Finish;
 var
   I: integer;
 begin
+  ResultActive := false;
   UpNextActive := false;
   // the next song comes from the whole list, not from the found songs
   if (Filter <> '') then
@@ -3279,6 +3348,7 @@ var
   Max: integer;
 begin
   UpNextActive := false;
+  ResultActive := false;
   Singing.SongUnloaded;
 
   // background texture (garbage disposal)

@@ -40,6 +40,9 @@ uses
 const
   JUKEBOX_SINGERS = 2;
 
+  // msec until the summary shows the final score
+  JUKEBOX_RESULT_GROW_TIME = 1500;
+
 type
   TJukeboxSinging = class
     private
@@ -63,6 +66,8 @@ type
       procedure SentenceEnd(Track, LineIndex: integer);
       function DrawNotes(Singer: integer; Right: real): boolean;
       procedure DrawScore(Singer: integer);
+      function IsInResult(Singer: integer): boolean;
+      procedure DrawSingerResult(Singer: integer; CenterX, Progress: real);
     public
       procedure Open;
       procedure Close;
@@ -84,6 +89,12 @@ type
       procedure DrawMessage;
 
       function HasMicrophone: boolean;
+
+      // true if there is a score to show at the end of the song. Skipped: the
+      // user skips the end, this only counts once everything has been sung.
+      function HasResult(Skipped: boolean): boolean;
+      // Elapsed: time since the summary was opened, Remaining: 1..0
+      procedure DrawResult(Elapsed: cardinal; Remaining: real; Paused: boolean);
   end;
 
 implementation
@@ -97,10 +108,12 @@ uses
   UGraphic,
   UGraphicClasses,
   UIni,
+  ULanguage,
   UMusic,
   UNote,
   URecord,
   URenderer,
+  UScreenJukebox,
   UText,
   UThemes;
 
@@ -527,6 +540,153 @@ begin
   SetFontColor(Ink, Ink, Ink, 1);
   SetFontPos(X + (SCORE_W - TextWidth(Points)) / 2, Y + 3);
   PrintText(Points);
+end;
+
+// a singer who did not sing at all is only mentioned in duets
+function TJukeboxSinging.IsInResult(Singer: integer): boolean;
+begin
+  Result := fHasMic[Singer] and (fDuet or (Player[Singer].ScoreTotalInt > 0));
+end;
+
+function TJukeboxSinging.HasResult(Skipped: boolean): boolean;
+var
+  I, Track, LastBeat: integer;
+begin
+  Result := false;
+  if (not fCapturing) or (not fSongReady) or (Ini.JukeboxScore = 0) then
+    Exit;
+
+  for I := 0 to JUKEBOX_SINGERS - 1 do
+    if (Player[I].ScoreTotalInt > 0) then
+      Result := true;
+
+  if (Skipped) then
+    for Track := 0 to TrackOf(JUKEBOX_SINGERS - 1) do
+    begin
+      LastBeat := -1;
+      for I := 0 to High(CurrentSong.Tracks[Track].Lines) do
+        if (CurrentSong.Tracks[Track].Lines[I].ScoreValue > 0) then
+          LastBeat := CurrentSong.Tracks[Track].Lines[I].EndBeat;
+      if (fScoredBeat < LastBeat) then
+        Result := false;
+    end;
+end;
+
+procedure TJukeboxSinging.DrawResult(Elapsed: cardinal; Remaining: real; Paused: boolean);
+const
+  BAR_W = 400;
+var
+  I, Count: integer;
+  Progress, X: real;
+begin
+  Renderer.Blend := true;
+  Renderer.DrawQuad(0, 0, 0, RenderW, RenderH, 0, 0, 0, 0.8);
+
+  ResetFont;
+  SetFontFamily(0);
+  SetFontStyle(ftBold);
+  SetFontItalic(false);
+
+  PrintCentered(Language.Translate('JUKEBOX_RESULT'), 30, 36, 1, 0.8, 0.2);
+  PrintCentered(CurrentSong.Title, 75, 40, 1, 1, 1);
+  PrintCentered(CurrentSong.Artist, 120, 26, 0.85, 0.85, 0.85);
+
+  Count := 0;
+  for I := 0 to JUKEBOX_SINGERS - 1 do
+    if IsInResult(I) then
+      Inc(Count);
+
+  Progress := Min(1, Elapsed / JUKEBOX_RESULT_GROW_TIME);
+  Progress := 1 - Sqr(1 - Progress);
+  for I := 0 to JUKEBOX_SINGERS - 1 do
+    if IsInResult(I) then
+    begin
+      if (Count = 1) then
+        X := RenderW / 2
+      else
+        X := 215 + I * 370;
+      DrawSingerResult(I, X, Progress);
+    end;
+
+  // time left before the next song
+  if (not Paused) then
+  begin
+    Renderer.DrawQuad((RenderW - BAR_W) / 2, 528, 0, BAR_W, 6, 0.3, 0.3, 0.3, 1);
+    Renderer.DrawQuad((RenderW - BAR_W) / 2, 528, 0, BAR_W * EnsureRange(Remaining, 0, 1), 6, 1, 0.8, 0.2, 1);
+  end;
+  PrintCentered(Language.Translate('JUKEBOX_RESULT_HINT'), 548, 18, 0.6, 0.6, 0.6);
+end;
+
+// name, score, rating and where the points come from
+procedure TJukeboxSinging.DrawSingerResult(Singer: integer; CenterX, Progress: real);
+const
+  PANEL_W = 340;
+  PANEL_H = 340;
+  PANEL_Y = 170;
+  BAR_H   = 14;
+var
+  Col: TRGB;
+  Left, Ink: real;
+  Name: UTF8String;
+
+  procedure DrawRow(Y: real; const Caption: UTF8String; Points: integer);
+  var
+    Value: UTF8String;
+  begin
+    SetFontSize(24);
+    SetFontColor(0.85, 0.85, 0.85, 1);
+    SetFontPos(Left + 20, Y);
+    PrintText(Caption);
+    Value := IntToStr(Round(Points * Progress));
+    SetFontColor(1, 1, 1, 1);
+    SetFontPos(Left + PANEL_W - 20 - TextWidth(Value), Y);
+    PrintText(Value);
+  end;
+
+  // same limits as on the score screen
+  function Rating: UTF8String;
+  begin
+    case Player[Singer].ScoreTotalInt of
+      0..2009:    Result := 'SING_SCORE_TONE_DEAF';
+      2010..4009: Result := 'SING_SCORE_AMATEUR';
+      4010..5009: Result := 'SING_SCORE_WANNABE';
+      5010..6009: Result := 'SING_SCORE_HOPEFUL';
+      6010..7509: Result := 'SING_SCORE_RISING_STAR';
+      7510..8509: Result := 'SING_SCORE_LEAD_SINGER';
+      8510..9009: Result := 'SING_SCORE_SUPERSTAR';
+      else        Result := 'SING_SCORE_ULTRASTAR';
+    end;
+    Result := Language.Translate(Result);
+  end;
+
+begin
+  Left := CenterX - PANEL_W / 2;
+  Col := GetPlayerColor(Ini.PlayerColor[Singer]);
+  if (0.3 * Col.R + 0.59 * Col.G + 0.11 * Col.B > 0.4) then
+    Ink := 0
+  else
+    Ink := 1;
+
+  Name := '';
+  if (fDuet) then
+    Name := Trim(CurrentSong.DuetNames[Singer]);
+  if (Name = '') or (Name = 'P' + IntToStr(Singer + 1)) then
+    Name := Format(Language.Translate('JUKEBOX_UPNEXT_SINGER'), [Singer + 1]);
+
+  Renderer.DrawQuad(Left, PANEL_Y, 0, PANEL_W, PANEL_H, 0.12, 0.12, 0.12, 0.9);
+  Renderer.DrawQuad(Left, PANEL_Y, 0, PANEL_W, 46, Col.R, Col.G, Col.B, 1);
+  PrintCentered(Name, PANEL_Y + 6, 30, Ink, Ink, Ink, CenterX, PANEL_W - 20);
+
+  PrintCentered(IntToStr(Round(Player[Singer].ScoreTotalInt * Progress)), PANEL_Y + 52, 64, 1, 1, 1, CenterX, PANEL_W - 20);
+  Renderer.DrawQuad(Left + 20, PANEL_Y + 132, 0, PANEL_W - 40, BAR_H, 0.3, 0.3, 0.3, 1);
+  Renderer.DrawQuad(Left + 20, PANEL_Y + 132, 0,
+    (PANEL_W - 40) * EnsureRange(Player[Singer].ScoreTotalInt / MAX_SONG_SCORE, 0, 1) * Progress, BAR_H, Col.R, Col.G, Col.B, 1);
+  if (Progress >= 1) then
+    PrintCentered(Rating, PANEL_Y + 158, 34, 1, 0.8, 0.2, CenterX, PANEL_W - 20);
+
+  DrawRow(PANEL_Y + 218, Language.Translate('SING_NOTES'), Player[Singer].ScoreInt);
+  DrawRow(PANEL_Y + 254, Language.Translate('SING_GOLDEN_NOTES'), Player[Singer].ScoreGoldenInt);
+  DrawRow(PANEL_Y + 290, Language.Translate('SING_PHRASE_BONUS'), Player[Singer].ScoreLineInt);
 end;
 
 procedure TJukeboxSinging.ShowMessage(const Text: UTF8String);
