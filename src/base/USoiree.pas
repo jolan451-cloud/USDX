@@ -31,8 +31,12 @@ unit USoiree;
   - "reactions\*.txt" : a guest sends a reaction (applause, fire, ...).
                         It floats up the screen for a few seconds.
   - "commandes\*.txt" : the remote control page drives the jukebox:
-                        "pause", "lecture" (play), "suivante" (next song) or
-                        "volume N" (vocals volume, N = 0..100).
+                        "pause", "lecture" (play), "suivante" (next song),
+                        "volume N" (vocals volume, N = 0..100),
+                        "notes N" or "score N" (N = 1: show, 0: hide),
+                        "chanteur1 N" or "chanteur2 N" (the same for the notes
+                        and the score of one singer),
+                        "score1 N" or "score2 N" (the score of one singer).
   Every file is deleted once read. }
 
 interface
@@ -50,10 +54,11 @@ type
   end;
   TSongRequests = array of TSongRequest;
 
-  TRemoteAction = (raPause, raPlay, raNext, raVocalsVolume);
+  TRemoteAction = (raPause, raPlay, raNext, raVocalsVolume, raNotes, raScore,
+    raSinger1, raSinger2, raScore1, raScore2);
   TRemoteCommand = record
     Action: TRemoteAction;
-    Value:  integer;        // raVocalsVolume: percent
+    Value:  integer;        // raVocalsVolume: percent, others: 0 or 1
   end;
   TRemoteCommands = array of TRemoteCommand;
 
@@ -247,7 +252,19 @@ begin
           Add(raNext, 0)
         else if (Copy(Code, 1, Length(VOLUME_PREFIX)) = VOLUME_PREFIX) and
                 TryStrToInt(Copy(Code, Length(VOLUME_PREFIX) + 1, MaxInt), Volume) then
-          Add(raVocalsVolume, EnsureRange(Volume, 0, 100));
+          Add(raVocalsVolume, EnsureRange(Volume, 0, 100))
+        else if (Code = 'notes 0') or (Code = 'notes 1') then
+          Add(raNotes, Ord(Code = 'notes 1'))
+        else if (Code = 'score 0') or (Code = 'score 1') then
+          Add(raScore, Ord(Code = 'score 1'))
+        else if (Code = 'chanteur1 0') or (Code = 'chanteur1 1') then
+          Add(raSinger1, Ord(Code = 'chanteur1 1'))
+        else if (Code = 'chanteur2 0') or (Code = 'chanteur2 1') then
+          Add(raSinger2, Ord(Code = 'chanteur2 1'))
+        else if (Code = 'score1 0') or (Code = 'score1 1') then
+          Add(raScore1, Ord(Code = 'score1 1'))
+        else if (Code = 'score2 0') or (Code = 'score2 1') then
+          Add(raScore2, Ord(Code = 'score2 1'));
       end;
     finally
       Files.Free;

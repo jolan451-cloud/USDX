@@ -41,6 +41,7 @@ uses
   UHookableEvent,
   UIni,
   UJukeboxSinging,
+  UJukeboxFilter,
   ULyrics,
   UMenu,
   UMusic,
@@ -142,6 +143,9 @@ type
     JukeboxRepeatSongList: integer;
     JukeboxSongListOrder:  integer;
     JukeboxRandomSongList: integer;
+    JukeboxFilterDecade:   integer;
+    JukeboxFilterLanguage: integer;
+    JukeboxFilterDuets:    integer;
     JukeboxListText:       integer;
     JukeboxCountText:      integer;
     JukeboxLyric:          integer;
@@ -150,13 +154,15 @@ type
     JukeboxSongListFixPin: integer;
     JukeboxPlayPause:      integer;
 
-    Filter:         UTF8String;
+    Filter:         UTF8String;     // text of the search
+    SongFilter:     TJukeboxFilter; // decade, language and duets
 
     FindSongList:   boolean;
     RepeatSongList: boolean;
     RandomMode:     boolean;
     OrderMode:      boolean;
     OrderType:      integer;
+    SongListSorted: boolean; // the user chose an order, keep it when the list is filtered
 
     fShowVisualization: boolean;
     fShowWebcam:        boolean;
@@ -187,6 +193,10 @@ type
     // summary of the scores at the end of a song
     procedure StartResult;
     procedure UpdateResult;
+    procedure LocateCurrentSong;
+    procedure ApplySongFilter;
+    procedure UpdateFilterButtons;
+    procedure SetFilterCaption(ButtonID: integer; const Caption: UTF8String);
 
   public
     UpNextActive: boolean; // the announcement is on screen, the song waits
@@ -241,6 +251,14 @@ type
     VocalsVolumeWheelTick: cardinal; // time of the last wheel step (shows the volume on screen)
     VocalsVolumeSavePending: boolean; // config.ini must be saved once the wheel stops
 
+    // passage marked with the M key, to be checked later
+    ReviewKeyTick:  cardinal;   // last time the key was pressed (also when it is held)
+    ReviewShowTick: cardinal;   // time of the message, 0: no message
+    ReviewSaved:    boolean;
+    ReviewPassage:  UTF8String;
+
+    SideButtonHover: integer; // side button under the mouse, -1: none
+
     constructor Create; override;
     destructor Destroy; override;
     procedure OnShow; override;
@@ -284,6 +302,10 @@ type
     procedure DrawMoveLine;
     procedure DrawSongInfo;
     procedure DrawSongMenu;
+    function SideButtonCount: integer;
+    function SideButtonAt(X, Y: integer): integer;
+    procedure ClickSideButton(Index: integer);
+    procedure DrawSideButtons;
 
     procedure ChangeTime(Time: real);
     procedure ChangeSongPosition(Start, Final: integer);
@@ -299,10 +321,15 @@ type
     procedure SaveVocalsVolumeIfPending(Force: boolean);
     procedure DrawVocalsVolume;
 
+    procedure MarkForReview;
+    procedure DrawReviewMark;
+
     procedure ChangeLyricPosition(N: integer);
     procedure UpdateLyricsSize;
     procedure SingingOptionsChanged;
     procedure ToggleSinging(var Option: integer; const Name: UTF8String);
+    procedure SetSingerOn(Singer: integer; Value: boolean);
+    procedure SetScoreOn(Singer: integer; Value: boolean);
     procedure ChangeVideoWidth(N: integer);
     procedure ChangeVideoHeight(N: integer);
 
@@ -335,6 +362,7 @@ uses
   UNowPlaying,
   USoiree,
   UParty,
+  UReviewMarks,
   URecord,
   USkins,
   UScreenJukeboxOptions,
@@ -364,6 +392,30 @@ const
   VOCALS_VOLUME_SHOW_TIME  = 1500; // msec the volume stays on screen
   VOCALS_VOLUME_FADE_TIME  = 500;  // msec
   VOCALS_VOLUME_SAVE_DELAY = 2000; // msec without wheel before config.ini is saved
+
+  // passage marked with the M key
+  REVIEW_KEY_DELAY = 1000; // msec without the key before it marks again
+  REVIEW_SHOW_TIME = 2500; // msec the message stays on screen
+  REVIEW_FADE_TIME = 500;  // msec
+
+  // buttons on the right, shown together with the song menu
+  SIDE_BUTTON_REVIEW = 0;
+  SIDE_BUTTON_NOTES  = 1;
+  SIDE_BUTTON_SCORE  = 2;
+  SIDE_BUTTON_SINGER = 3; // singer 1, then singer 2
+  // small buttons on the left of the singers: only the score
+  SIDE_BUTTON_SINGER_SCORE = SIDE_BUTTON_SINGER + JUKEBOX_SINGERS;
+  SIDE_BUTTON_COUNT  = SIDE_BUTTON_SINGER_SCORE + JUKEBOX_SINGERS;
+  SIDE_BUTTON_X      = 685;
+  SIDE_BUTTON_Y      = 202; // all of them fit between the notes of both singers
+  SIDE_BUTTON_W      = 100;
+  SIDE_BUTTON_SCORE_W = 60;
+  SIDE_BUTTON_H      = 33;
+  SIDE_BUTTON_STEP   = 37;
+  // the buttons of the singers have the name of their color
+  SIDE_BUTTON_CAPTION: array[0..2] of UTF8String =
+    ('JUKEBOX_BUTTON_REVIEW', 'JUKEBOX_BUTTON_NOTES', 'JUKEBOX_BUTTON_SCORE');
+  SIDE_BUTTON_KEY: array[0..SIDE_BUTTON_COUNT-1] of AnsiChar = ('m', 'n', 'c', 'b', 'r', #0, #0);
 
 procedure TScreenJukebox.DrawMoveLine();
 begin
@@ -584,41 +636,44 @@ end;
 procedure TScreenJukebox.FilterSongList(Filter: UTF8String);
 var
   I: integer;
+  Song: TSong;
   SongD: UTF8String;
 begin
+  Filter := LowerCase(TransliterateToASCII(UTF8Decode(Filter)));
 
-  if (Filter <> '') then
+  SetLength(JukeboxVisibleSongs, 0);
+  for I := 0 to High(JukeboxSongsList) do
   begin
-    Filter := LowerCase(TransliterateToASCII(UTF8Decode(Filter)));
+    Song := CatSongs.Song[JukeboxSongsList[I]];
+    if (not FilterMatches(SongFilter, Song)) then
+      Continue;
 
-    SetLength(JukeboxVisibleSongs, 0);
-    for I := 0 to High(JukeboxSongsList) do
+    if (Filter <> '') then
     begin
-      SongD := CatSongs.Song[JukeboxSongsList[I]].ArtistASCII + ' - ' + CatSongs.Song[JukeboxSongsList[I]].TitleASCII;
+      SongD := Song.ArtistASCII + ' - ' + Song.TitleASCII;
       // "duo" finds the duets
-      if (CatSongs.Song[JukeboxSongsList[I]].isDuet) then
+      if (Song.isDuet) then
         SongD := SongD + ' - duo';
-
-      if (UTF8ContainsStr(SongD, Filter)) then
-      begin
-        SetLength(JukeboxVisibleSongs, Length(JukeboxVisibleSongs) + 1);
-        JukeboxVisibleSongs[High(JukeboxVisibleSongs)] := JukeboxSongsList[I];
-      end;
+      if (not UTF8ContainsStr(SongD, Filter)) then
+        Continue;
     end;
-  end
-  else
+
+    SetLength(JukeboxVisibleSongs, Length(JukeboxVisibleSongs) + 1);
+    JukeboxVisibleSongs[High(JukeboxVisibleSongs)] := JukeboxSongsList[I];
+  end;
+
+  // without a search this is the list that is played: it must be random or
+  // sorted again
+  if (Filter = '') then
   begin
-    SetLength(JukeboxVisibleSongs, 0);
-
-    for I := 0 to High(JukeboxSongsList) do
-    begin
-      SetLength(JukeboxVisibleSongs, Length(JukeboxVisibleSongs) + 1);
-      JukeboxVisibleSongs[High(JukeboxVisibleSongs)] := JukeboxSongsList[I];
-    end;
-
-    // back to the whole list: it must be random again
     if (RandomMode) then
-      RandomList();
+      RandomList()
+    else
+    begin
+      if (OrderMode) and (SongListSorted) then
+        SongListSort(OrderType);
+      LocateCurrentSong;
+    end;
   end;
 
   ActualInteraction := 0;
@@ -626,6 +681,46 @@ begin
   ListMin := 0;
 
   Button[SongDescription[0]].SetSelect(false);
+end;
+
+// finds the place of the current song in the list. If the filters hide it, the
+// next song is the first one of the list.
+procedure TScreenJukebox.LocateCurrentSong;
+var
+  I: integer;
+begin
+  CurrentSongList := -1;
+  for I := 0 to High(JukeboxVisibleSongs) do
+    if (JukeboxVisibleSongs[I] = CurrentSongID) then
+    begin
+      CurrentSongList := I;
+      Break;
+    end;
+end;
+
+// shows and plays only the songs of the decade, language and duet filters
+procedure TScreenJukebox.ApplySongFilter;
+begin
+  LastTick := SDL_GetTicks();
+  UpdateFilterButtons;
+  FilterSongList(Filter);
+end;
+
+procedure TScreenJukebox.SetFilterCaption(ButtonID: integer; const Caption: UTF8String);
+begin
+  // a theme without the filter buttons has no texts for them
+  if (Length(Button[ButtonID].Text) > 0) then
+    Button[ButtonID].Text[0].Text := Caption;
+end;
+
+procedure TScreenJukebox.UpdateFilterButtons;
+begin
+  SetFilterCaption(JukeboxFilterDecade, FilterDecadeCaption(SongFilter));
+  SetFilterCaption(JukeboxFilterLanguage, FilterLanguageCaption(SongFilter));
+
+  Button[JukeboxFilterDecade].SetSelect(SongFilter.Decade <> ANY_DECADE);
+  Button[JukeboxFilterLanguage].SetSelect(SongFilter.Language <> '');
+  Button[JukeboxFilterDuets].SetSelect(SongFilter.DuetsOnly);
 end;
 
 
@@ -710,6 +805,12 @@ begin
   Initialize(JukeboxSongsList[ALength - 1]);
   SetLength(JukeboxSongsList, ALength - 1);
 
+  // the last song of the filters is gone: show the whole list again
+  if (Length(JukeboxVisibleSongs) = 0) and (Filter = '') and FilterIsActive(SongFilter) then
+  begin
+    SongFilter := NO_JUKEBOX_FILTER;
+    ApplySongFilter;
+  end;
 end;
 
 
@@ -766,6 +867,60 @@ begin
   Singing.ShowMessage(Value);
 end;
 
+// name of the color of a singer (0 or 1), as chosen for the microphones
+function SingerColorName(Singer: integer): UTF8String;
+begin
+  Result := IPlayerColorTranslated[EnsureRange(Ini.PlayerColor[Singer] - 1, 0, High(IPlayerColorTranslated))];
+end;
+
+// shows or hides the notes and the score of one singer
+procedure TScreenJukebox.SetSingerOn(Singer: integer; Value: boolean);
+var
+  Shown: UTF8String;
+  I: integer;
+begin
+  Singing.SetSingerOn(Singer, Value);
+
+  Shown := '';
+  for I := 0 to JUKEBOX_SINGERS - 1 do
+    if (Singing.IsSingerOn(I)) then
+    begin
+      if (Shown <> '') then
+        Shown := Shown + ' + ';
+      Shown := Shown + SingerColorName(I);
+    end;
+  Singing.ShowMessage(Language.Translate('JUKEBOX_SINGERS_SHOWN') + ' : ' + Shown);
+end;
+
+// shows or hides the score of one singer, the notes stay
+procedure TScreenJukebox.SetScoreOn(Singer: integer; Value: boolean);
+var
+  Shown: UTF8String;
+  I: integer;
+begin
+  Singing.SetScoreOn(Singer, Value);
+
+  Shown := '';
+  for I := 0 to JUKEBOX_SINGERS - 1 do
+    if (Singing.IsScoreOn(I)) then
+    begin
+      if (Shown <> '') then
+        Shown := Shown + ' + ';
+      Shown := Shown + SingerColorName(I);
+    end;
+  if (Shown = '') then
+    Shown := Language.Translate('JUKEBOX_SONGOPTIONS_SCORE') + ' : ' + Language.Translate('OPTION_VALUE_OFF')
+  else
+  begin
+    Shown := Language.Translate('JUKEBOX_SCORES_SHOWN') + ' : ' + Shown;
+    if (not Singing.HasMicrophone) then
+      Shown := Shown + ' (' + Language.Translate('JUKEBOX_NO_MICROPHONE') + ')';
+  end;
+
+  SingingOptionsChanged;
+  Singing.ShowMessage(Shown);
+end;
+
 procedure TScreenJukebox.ChangeVideoWidth(N: integer);
 var
   X, Y, Z: double;
@@ -796,7 +951,11 @@ begin
   OrderMode         := true;
   FindSongList      := false;
   Filter            := '';
+  SongFilter        := NO_JUKEBOX_FILTER;
+  SongListSorted    := false;
   ShowLyrics        := true;
+
+  UpdateFilterButtons;
 
   Button[JukeboxSongListOrder].SetSelect(true);
 
@@ -1105,6 +1264,25 @@ begin
             RandomList();
           end;
 
+          // filters: a right click goes back to the previous value
+          if InRegion(X, Y, Button[JukeboxFilterDecade].GetMouseOverArea) then
+          begin
+            FilterStepDecade(SongFilter, JukeboxSongsList, MouseButton <> SDL_BUTTON_RIGHT);
+            ApplySongFilter;
+          end;
+
+          if InRegion(X, Y, Button[JukeboxFilterLanguage].GetMouseOverArea) then
+          begin
+            FilterStepLanguage(SongFilter, JukeboxSongsList, MouseButton <> SDL_BUTTON_RIGHT);
+            ApplySongFilter;
+          end;
+
+          if InRegion(X, Y, Button[JukeboxFilterDuets].GetMouseOverArea) then
+          begin
+            FilterToggleDuets(SongFilter, JukeboxSongsList);
+            ApplySongFilter;
+          end;
+
           if InRegion(X, Y, Button[JukeboxLyric].GetMouseOverArea) then
           begin
             ShowLyrics := not ShowLyrics;
@@ -1244,6 +1422,21 @@ begin
       else
         Button[JukeboxRepeatSongList].SetSelect(RepeatSongList);
 
+      if InRegion(X, Y, Button[JukeboxFilterDecade].GetMouseOverArea) then
+        Button[JukeboxFilterDecade].SetSelect(true)
+      else
+        Button[JukeboxFilterDecade].SetSelect(SongFilter.Decade <> ANY_DECADE);
+
+      if InRegion(X, Y, Button[JukeboxFilterLanguage].GetMouseOverArea) then
+        Button[JukeboxFilterLanguage].SetSelect(true)
+      else
+        Button[JukeboxFilterLanguage].SetSelect(SongFilter.Language <> '');
+
+      if InRegion(X, Y, Button[JukeboxFilterDuets].GetMouseOverArea) then
+        Button[JukeboxFilterDuets].SetSelect(true)
+      else
+        Button[JukeboxFilterDuets].SetSelect(SongFilter.DuetsOnly);
+
       if InRegion(X, Y, Button[JukeboxPlayPause].GetMouseOverArea) then
         Button[JukeboxPlayPause].SetSelect(true)
       else
@@ -1273,11 +1466,15 @@ begin
     end;
   end;
 
+  SideButtonHover := SideButtonAt(X, Y);
+
   if (SongMenuVisible) then
   begin
     //songmenu visible
     if (BtnDown) and (MouseButton = SDL_BUTTON_LEFT) then
     begin
+      ClickSideButton(SideButtonHover);
+
       if InRegion(X, Y, Button[JukeboxSongMenuPlayPause].GetMouseOverArea) then
         Result := ParseInput(SDLK_SPACE, 0, true);
 
@@ -1508,6 +1705,7 @@ begin
 
   RandomMode := false;
   OrderMode := true;
+  SongListSorted := true;
 
   SongListSort(OrderType);
 end;
@@ -1795,10 +1993,27 @@ begin
           Exit;
         end;
 
+        // notes and score of singer 1 (blue), with shift only the score
+        SDLK_B:
+        begin
+          if (SDL_ModState and (KMOD_LSHIFT or KMOD_RSHIFT) <> 0) then
+            SetScoreOn(0, not Singing.IsScoreOn(0))
+          else
+            SetSingerOn(0, not Singing.IsSingerOn(0));
+          Exit;
+        end;
+
         // pause
         SDLK_P:
         begin
           Pause;
+          Exit;
+        end;
+
+        // mark the passage that is playing, to check it later
+        SDLK_M:
+        begin
+          MarkForReview;
           Exit;
         end;
 
@@ -1807,6 +2022,15 @@ begin
           if (SongListVisible) then
           begin
             RandomList();
+          end
+          else
+          begin
+            // notes and score of singer 2 (red), with shift only the score
+            if (SDL_ModState and (KMOD_LSHIFT or KMOD_RSHIFT) <> 0) then
+              SetScoreOn(1, not Singing.IsScoreOn(1))
+            else
+              SetSingerOn(1, not Singing.IsSingerOn(1));
+            Exit;
           end;
         end;
 
@@ -1881,6 +2105,21 @@ begin
             Exit;
           end;
 
+        end;
+
+        // filters of the song list
+        SDLK_D, SDLK_G, SDLK_U:
+        begin
+          if (SongListVisible) and (SDL_ModState = KMOD_LCTRL) then
+          begin
+            case PressedKey of
+              SDLK_D: FilterStepDecade(SongFilter, JukeboxSongsList, true);
+              SDLK_G: FilterStepLanguage(SongFilter, JukeboxSongsList, true);
+              SDLK_U: FilterToggleDuets(SongFilter, JukeboxSongsList);
+            end;
+            ApplySongFilter;
+            Exit;
+          end;
         end;
 
         // repeat songlist
@@ -2320,6 +2559,9 @@ begin
   JukeboxSongListClose := AddButton(Theme.Jukebox.SongListClose);
   JukeboxSongListFixPin := AddButton(Theme.Jukebox.SongListFixPin);
   JukeboxPlayPause := AddButton(Theme.Jukebox.SongListPlayPause);
+  JukeboxFilterDecade := AddButton(Theme.Jukebox.FilterDecade);
+  JukeboxFilterLanguage := AddButton(Theme.Jukebox.FilterLanguage);
+  JukeboxFilterDuets := AddButton(Theme.Jukebox.FilterDuets);
 
   Button[JukeboxFindSong].Selectable := false;
   Button[JukeboxRepeatSongList].Selectable := false;
@@ -2330,6 +2572,9 @@ begin
   Button[JukeboxOptions].Selectable := false;
   Button[JukeboxSongListFixPin].Selectable := false;
   Button[JukeboxPlayPause].Selectable := false;
+  Button[JukeboxFilterDecade].Selectable := false;
+  Button[JukeboxFilterLanguage].Selectable := false;
+  Button[JukeboxFilterDuets].Selectable := false;
 
   Button[JukeboxFindSong].Text[0].Writable := true;
 
@@ -2666,7 +2911,7 @@ begin
   else
     Ink := 1;
   Mic := Format(Language.Translate('JUKEBOX_UPNEXT_MIC'),
-    [UTF8LowerCase(IPlayerColorTranslated[EnsureRange(Ini.PlayerColor[Track] - 1, 0, High(IPlayerColorTranslated))])]);
+    [UTF8LowerCase(SingerColorName(Track))]);
   PrintCentered(Mic, Y + 47, 22, Ink, Ink, Ink, CenterX, BOX_WIDTH - 10);
 end;
 
@@ -2747,6 +2992,8 @@ begin
   SoireeClearReactions;
   Singing.Close;
   SaveVocalsVolumeIfPending(true);
+  ReviewShowTick := 0;
+  SideButtonHover := -1;
   UpNextActive := false;
   FreeAndNil(Tex_Background);
   if fShowWebcam then
@@ -2785,9 +3032,18 @@ begin
 end;
 
 function TScreenJukebox.HasNextSong: boolean;
+var
+  I: integer;
 begin
-  if (Filter <> '') then // Finish goes back to the whole list
-    Result := (Length(JukeboxSongsList) > 1)
+  Result := false;
+  if (Filter <> '') then
+  begin
+    // Finish ends the search: is there another song in the list without it?
+    for I := 0 to High(JukeboxSongsList) do
+      if (JukeboxSongsList[I] <> CurrentSongID) and
+         FilterMatches(SongFilter, CatSongs.Song[JukeboxSongsList[I]]) then
+        Exit(true);
+  end
   else
     Result := (Length(JukeboxVisibleSongs) > 0) and
               (RepeatSongList or (CurrentSongList < High(JukeboxVisibleSongs)));
@@ -2819,6 +3075,24 @@ begin
           NextSong(true);
       raVocalsVolume:
         ChangeVocalsVolume(Commands[I].Value);
+      raNotes:
+        if (Ini.JukeboxNotes <> Commands[I].Value) then
+          ToggleSinging(Ini.JukeboxNotes, 'JUKEBOX_SONGOPTIONS_NOTES');
+      raScore:
+        if (Ini.JukeboxScore <> Commands[I].Value) then
+          ToggleSinging(Ini.JukeboxScore, 'JUKEBOX_SONGOPTIONS_SCORE');
+      raSinger1:
+        if (Ord(Singing.IsSingerOn(0)) <> Commands[I].Value) then
+          SetSingerOn(0, Commands[I].Value = 1);
+      raSinger2:
+        if (Ord(Singing.IsSingerOn(1)) <> Commands[I].Value) then
+          SetSingerOn(1, Commands[I].Value = 1);
+      raScore1:
+        if (Ord(Singing.IsScoreOn(0)) <> Commands[I].Value) then
+          SetScoreOn(0, Commands[I].Value = 1);
+      raScore2:
+        if (Ord(Singing.IsScoreOn(1)) <> Commands[I].Value) then
+          SetScoreOn(1, Commands[I].Value = 1);
     end;
 
   // the phone sees the new state at once
@@ -2853,6 +3127,20 @@ begin
   State.HasNext := HasNextSong;
   State.HasVocals := AudioPlayback.HasInstrumentalTrack;
   State.VocalsVolume := Ini.VocalsVolume;
+  State.Notes := (Ini.JukeboxNotes = 1);
+  State.Score := (Ini.JukeboxScore = 1);
+  for I := 0 to High(State.SingerOn) do
+  begin
+    State.SingerOn[I] := Singing.IsSingerOn(I);
+    State.ScoreOn[I] := Singing.IsScoreOn(I);
+    State.SingerColor[I] := SingerColorName(I);
+  end;
+  // GetCurrentTime would start the song before the screen is shown
+  State.Running := ShowFinish and (not Paused) and (not UpNextActive) and (not ResultActive);
+  if (ShowFinish) then
+    State.Position := Max(0, LyricsState.GetCurrentTime())
+  else
+    State.Position := 0;
   NowPlayingSetJukebox(CurrentSong, State);
 end;
 
@@ -3010,6 +3298,7 @@ begin
   begin
     DrawVocalsVolume;
     Singing.DrawMessage;
+    DrawReviewMark;
   end;
   SaveVocalsVolumeIfPending(false);
 
@@ -3301,6 +3590,87 @@ begin
   SetFontColor(1, 1, 1, Alpha);
   SetFontPos(BoxX + (BoxW - TextWidth(Caption)) / 2, BoxY + 4);
   PrintText(Caption);
+end;
+
+procedure TScreenJukebox.MarkForReview;
+var
+  Tick: cardinal;
+  Held: boolean;
+begin
+  // a key that is held (or hit twice) marks the passage only once
+  Tick := SDL_GetTicks();
+  Held := (ReviewKeyTick <> 0) and (Tick - ReviewKeyTick < REVIEW_KEY_DELAY);
+  ReviewKeyTick := Tick;
+
+  // during the announcement, the song has no passage to mark yet
+  if Held or UpNextActive or (not ShowFinish) or (CurrentSong = nil) or
+     (Length(JukeboxVisibleSongs) = 0) then
+    Exit;
+
+  ReviewSaved := MarkPassageForReview(CurrentSong, LyricsState.GetCurrentTime(), ReviewPassage);
+  ReviewShowTick := Tick;
+end;
+
+// tells that the passage was marked
+procedure TScreenJukebox.DrawReviewMark;
+const
+  BoxW = 620;
+  BoxH = 66;
+var
+  Elapsed: cardinal;
+  Alpha, BoxX, BoxY: real;
+  Caption: UTF8String;
+
+  procedure PrintLine(const Line: UTF8String; Y, Size: real);
+  var
+    Width: real;
+  begin
+    SetFontSize(Size);
+    Width := TextWidth(Line);
+    if (Width > BoxW - 30) then
+    begin
+      SetFontSize(Size * (BoxW - 30) / Width);
+      Width := BoxW - 30;
+    end;
+    SetFontPos((RenderW - Width) / 2, Y);
+    PrintText(Line);
+  end;
+
+begin
+  if (ReviewShowTick = 0) then
+    Exit;
+
+  Elapsed := SDL_GetTicks() - ReviewShowTick;
+  if (Elapsed >= REVIEW_SHOW_TIME + REVIEW_FADE_TIME) then
+  begin
+    ReviewShowTick := 0;
+    Exit;
+  end;
+
+  if (Elapsed <= REVIEW_SHOW_TIME) then
+    Alpha := 1
+  else
+    Alpha := 1 - (Elapsed - REVIEW_SHOW_TIME) / REVIEW_FADE_TIME;
+
+  if ReviewSaved then
+    Caption := Language.Translate('JUKEBOX_REVIEW_MARKED')
+  else
+    Caption := Language.Translate('JUKEBOX_REVIEW_FAILED');
+
+  // below the box of the vocals volume
+  BoxX := (RenderW - BoxW) / 2;
+  BoxY := 104;
+
+  Renderer.Blend := true;
+  Renderer.DrawQuad(BoxX, BoxY, 0, BoxW, BoxH, 0, 0, 0, 0.7 * Alpha);
+
+  SetFontFamily(0);
+  SetFontStyle(ftBold);
+  SetFontItalic(false);
+  SetFontColor(1, 0.8, 0.2, Alpha);
+  PrintLine(Caption, BoxY + 5, 26);
+  SetFontColor(1, 1, 1, Alpha);
+  PrintLine(ReviewPassage, BoxY + 36, 20);
 end;
 
 procedure TScreenJukebox.DrawSongInfo();
@@ -3708,6 +4078,9 @@ begin
     Button[JukeboxOptions].Draw;
     Button[JukeboxSongListFixPin].Draw;
     Button[JukeboxPlayPause].Draw;
+    Button[JukeboxFilterDecade].Draw;
+    Button[JukeboxFilterLanguage].Draw;
+    Button[JukeboxFilterDuets].Draw;
 
     DrawDuetColumnTitle(Button[SongDescription[0]]);
 
@@ -3810,9 +4183,181 @@ begin
     Button[JukeboxSongMenuNext].Draw;
     Button[JukeboxSongMenuPrevious].Draw;
     Button[JukeboxSongMenuPlayPause].Draw;
+
+    DrawSideButtons;
   end
   else
     SongMenuVisible := false;
+end;
+
+// the buttons of the singers are only useful with notes or score
+function TScreenJukebox.SideButtonCount: integer;
+begin
+  if (Ini.JukeboxScore = 1) then
+    Result := SIDE_BUTTON_COUNT
+  else if (Singing.IsActive) then
+    Result := SIDE_BUTTON_SINGER_SCORE
+  else
+    Result := SIDE_BUTTON_SINGER;
+end;
+
+procedure GetSideButtonPos(Index: integer; out X, Y, W: integer);
+begin
+  X := SIDE_BUTTON_X;
+  W := SIDE_BUTTON_W;
+  if (Index >= SIDE_BUTTON_SINGER_SCORE) then
+  begin
+    W := SIDE_BUTTON_SCORE_W;
+    X := SIDE_BUTTON_X - (SIDE_BUTTON_STEP - SIDE_BUTTON_H) - W;
+    Index := Index - SIDE_BUTTON_SINGER_SCORE + SIDE_BUTTON_SINGER;
+  end;
+  Y := SIDE_BUTTON_Y + Index * SIDE_BUTTON_STEP;
+end;
+
+// returns the side button at a position of the 800x600 raster, -1: none
+function TScreenJukebox.SideButtonAt(X, Y: integer): integer;
+var
+  I, Left, Top, Width: integer;
+begin
+  Result := -1;
+  for I := 0 to SideButtonCount - 1 do
+  begin
+    GetSideButtonPos(I, Left, Top, Width);
+    if (X >= Left) and (X < Left + Width) and (Y >= Top) and (Y < Top + SIDE_BUTTON_H) then
+      Exit(I);
+  end;
+end;
+
+// does the same as the keys M, N, C, B, R, Shift+B and Shift+R
+procedure TScreenJukebox.ClickSideButton(Index: integer);
+begin
+  case Index of
+    SIDE_BUTTON_REVIEW: MarkForReview;
+    SIDE_BUTTON_NOTES:  ToggleSinging(Ini.JukeboxNotes, 'JUKEBOX_SONGOPTIONS_NOTES');
+    SIDE_BUTTON_SCORE:  ToggleSinging(Ini.JukeboxScore, 'JUKEBOX_SONGOPTIONS_SCORE');
+    SIDE_BUTTON_SINGER..SIDE_BUTTON_SINGER_SCORE-1:
+      SetSingerOn(Index - SIDE_BUTTON_SINGER, not Singing.IsSingerOn(Index - SIDE_BUTTON_SINGER));
+    SIDE_BUTTON_SINGER_SCORE..SIDE_BUTTON_COUNT-1:
+      SetScoreOn(Index - SIDE_BUTTON_SINGER_SCORE, not Singing.IsScoreOn(Index - SIDE_BUTTON_SINGER_SCORE));
+  end;
+end;
+
+{ Mark the passage, notes, score and singers. The buttons of the options that are
+  on are light (or have the color of the singer), the letter of the shortcut key
+  is bold and underlined. }
+procedure TScreenJukebox.DrawSideButtons;
+var
+  I, KeyPos, Singer, X, Y, W: integer;
+  Size, Back, Ink, TextX, TextY, KeyX, KeyW: real;
+  Caption: UTF8String;
+  Active: boolean;
+  Col: TRGB;
+
+  // prints a part of the caption at TextX and returns its width
+  function PrintPart(const Part: UTF8String; Style: integer): real;
+  begin
+    Result := 0;
+    if (Part = '') then
+      Exit;
+    SetFontStyle(Style);
+    // each style has its own size and color
+    SetFontSize(Size);
+    SetFontColor(Ink, Ink, Ink, 1);
+    Result := TextWidth(Part);
+    SetFontPos(TextX, TextY);
+    PrintText(Part);
+    TextX := TextX + Result;
+  end;
+
+begin
+  Renderer.Blend := true;
+  ResetFont;
+  SetFontFamily(0);
+  SetFontItalic(false);
+
+  for I := 0 to SideButtonCount - 1 do
+  begin
+    GetSideButtonPos(I, X, Y, W);
+    Size := 24;
+    Singer := -1;
+    if (I >= SIDE_BUTTON_SINGER_SCORE) then
+    begin
+      Singer := I - SIDE_BUTTON_SINGER_SCORE;
+      Active := Singing.IsScoreOn(Singer);
+      Caption := Language.Translate('JUKEBOX_BUTTON_SINGER_SCORE');
+      Size := 20;
+    end
+    else if (I >= SIDE_BUTTON_SINGER) then
+    begin
+      Singer := I - SIDE_BUTTON_SINGER;
+      Active := Singing.IsSingerOn(Singer);
+      Caption := SingerColorName(Singer);
+    end
+    else
+    begin
+      Active := ((I = SIDE_BUTTON_NOTES) and (Ini.JukeboxNotes = 1)) or
+                ((I = SIDE_BUTTON_SCORE) and (Ini.JukeboxScore = 1));
+      Caption := Language.Translate(SIDE_BUTTON_CAPTION[I]);
+    end;
+
+    if (Active) then
+    begin
+      Back := 0.9;
+      Ink := 0;
+      if (Singer >= 0) then
+      begin
+        Col := GetPlayerColor(Ini.PlayerColor[Singer]);
+        // black or white text, depending on what is readable on the color
+        if (0.3 * Col.R + 0.59 * Col.G + 0.11 * Col.B <= 0.4) then
+          Ink := 1;
+      end;
+    end
+    else
+    begin
+      Back := 0.1;
+      Ink := 1;
+    end;
+    if (not Active) or (Singer < 0) then
+    begin
+      Col.R := Back;
+      Col.G := Back;
+      Col.B := Back;
+    end;
+    if (SideButtonHover = I) then
+    begin
+      Col.R := Col.R + (0.5 - Col.R) * 0.4;
+      Col.G := Col.G + (0.5 - Col.G) * 0.4;
+      Col.B := Col.B + (0.5 - Col.B) * 0.4;
+    end;
+
+    // light frame, so that the button is visible on every video
+    Renderer.DrawQuad(X - 1, Y - 1, 0, W + 2, SIDE_BUTTON_H + 2, 0.7, 0.7, 0.7, 0.8);
+    Renderer.DrawQuad(X, Y, 0, W, SIDE_BUTTON_H, Col.R, Col.G, Col.B, 1);
+
+    KeyPos := Pos(SIDE_BUTTON_KEY[I], LowerCase(Caption));
+    if (KeyPos = 0) then
+      KeyPos := Length(Caption) + 1; // translation without the letter
+
+    // center the caption
+    SetFontStyle(ftRegular);
+    SetFontSize(Size);
+    TextX := TextWidth(Copy(Caption, 1, KeyPos - 1)) + TextWidth(Copy(Caption, KeyPos + 1, MaxInt));
+    SetFontStyle(ftBold);
+    SetFontSize(Size);
+    TextX := TextX + TextWidth(Copy(Caption, KeyPos, 1));
+    TextX := X + (W - TextX) / 2;
+    TextY := Y + 1 + (24 - Size) / 2;
+
+    PrintPart(Copy(Caption, 1, KeyPos - 1), ftRegular);
+    KeyX := TextX;
+    KeyW := PrintPart(Copy(Caption, KeyPos, 1), ftBold);
+    PrintPart(Copy(Caption, KeyPos + 1, MaxInt), ftRegular);
+
+    if (KeyW > 0) then
+      Renderer.DrawQuad(KeyX, Y + SIDE_BUTTON_H - 6, 0, KeyW, 2, Ink, Ink, Ink, 1);
+  end;
+
+  SetFontStyle(ftRegular);
 end;
 
 procedure TScreenJukebox.LoadJukeboxSongOptions();
