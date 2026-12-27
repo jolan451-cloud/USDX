@@ -35,7 +35,8 @@ unit USoiree;
                         "volume N" (vocals volume, N = 0..100),
                         "notes N" or "score N" (N = 1: show, 0: hide),
                         "chanteur1 N" or "chanteur2 N" (the same for the notes
-                        and the score of one singer).
+                        and the score of one singer),
+                        "score1 N" or "score2 N" (the score of one singer).
   Every file is deleted once read. }
 
 interface
@@ -54,7 +55,7 @@ type
   TSongRequests = array of TSongRequest;
 
   TRemoteAction = (raPause, raPlay, raNext, raVocalsVolume, raNotes, raScore,
-    raSinger1, raSinger2);
+    raSinger1, raSinger2, raScore1, raScore2);
   TRemoteCommand = record
     Action: TRemoteAction;
     Value:  integer;        // raVocalsVolume: percent, others: 0 or 1
@@ -259,7 +260,11 @@ begin
         else if (Code = 'chanteur1 0') or (Code = 'chanteur1 1') then
           Add(raSinger1, Ord(Code = 'chanteur1 1'))
         else if (Code = 'chanteur2 0') or (Code = 'chanteur2 1') then
-          Add(raSinger2, Ord(Code = 'chanteur2 1'));
+          Add(raSinger2, Ord(Code = 'chanteur2 1'))
+        else if (Code = 'score1 0') or (Code = 'score1 1') then
+          Add(raScore1, Ord(Code = 'score1 1'))
+        else if (Code = 'score2 0') or (Code = 'score2 1') then
+          Add(raScore2, Ord(Code = 'score2 1'));
       end;
     finally
       Files.Free;

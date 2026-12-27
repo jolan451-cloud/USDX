@@ -54,6 +54,9 @@ type
       // singers hidden by the user (not saved): now, and the last choice in a
       // song that is no duet
       fHidden, fHiddenSolo: array[0..JUKEBOX_SINGERS-1] of boolean;
+      // the same for the score alone, the notes stay
+      fScoreHidden, fScoreHiddenSolo: array[0..JUKEBOX_SINGERS-1] of boolean;
+      fScoreOption: integer; // Ini.JukeboxScore at the last change
       fHasMic:       array[0..JUKEBOX_SINGERS-1] of boolean;
       fEmptyLines:   array[0..JUKEBOX_SINGERS-1] of integer; // lines without points
       fOldPlayersPlay: integer;
@@ -99,6 +102,11 @@ type
       // other songs with the last choice.
       function IsSingerOn(Singer: integer): boolean;
       procedure SetSingerOn(Singer: integer; Value: boolean);
+
+      // Score of one singer. Changes Ini.JukeboxScore if necessary: hiding the
+      // last score switches the option off, showing one switches it on.
+      function IsScoreOn(Singer: integer): boolean;
+      procedure SetScoreOn(Singer: integer; Value: boolean);
 
       // true if there is a score to show at the end of the song. Skipped: the
       // user skips the end, this only counts once everything has been sung.
@@ -195,6 +203,13 @@ var
   State: TBooleanDynArray;
   ColorsChanged: boolean;
 begin
+  // the score was switched on, but it is hidden for everyone who is shown
+  if (Ini.JukeboxScore = 1) and (fScoreOption = 0) and
+     (not IsScoreOn(0)) and (not IsScoreOn(1)) then
+    for I := 0 to JUKEBOX_SINGERS - 1 do
+      fScoreHidden[I] := false;
+  fScoreOption := Ini.JukeboxScore;
+
   if (IsActive = fCapturing) then
     Exit;
 
@@ -255,6 +270,40 @@ begin
     fHiddenSolo := fHidden;
 end;
 
+function TJukeboxSinging.IsScoreOn(Singer: integer): boolean;
+begin
+  Result := (Ini.JukeboxScore = 1) and (not fHidden[Singer]) and (not fScoreHidden[Singer]);
+end;
+
+procedure TJukeboxSinging.SetScoreOn(Singer: integer; Value: boolean);
+var
+  I: integer;
+begin
+  if (Value) then
+  begin
+    // the other score stays off if none was shown
+    if (Ini.JukeboxScore = 0) then
+      for I := 0 to JUKEBOX_SINGERS - 1 do
+        fScoreHidden[I] := true;
+    Ini.JukeboxScore := 1;
+    fScoreHidden[Singer] := false;
+    SetSingerOn(Singer, true);
+  end
+  else
+  begin
+    fScoreHidden[Singer] := true;
+    if (not IsScoreOn(0)) and (not IsScoreOn(1)) then
+    begin
+      Ini.JukeboxScore := 0;
+      for I := 0 to JUKEBOX_SINGERS - 1 do
+        fScoreHidden[I] := false;
+    end;
+  end;
+
+  if (not fDuet) then
+    fScoreHiddenSolo := fScoreHidden;
+end;
+
 // removes the sung notes of a track (-1: of all tracks)
 procedure TJukeboxSinging.ClearNotes(Track: integer);
 var
@@ -292,9 +341,12 @@ var
   Track, I: integer;
 begin
   fDuet := Duet;
-  // a duet always starts with both singers
+  // a duet always starts with the notes and the score of both singers
   for I := 0 to JUKEBOX_SINGERS - 1 do
+  begin
     fHidden[I] := (not Duet) and fHiddenSolo[I];
+    fScoreHidden[I] := (not Duet) and fScoreHiddenSolo[I];
+  end;
   ResetScores;
   ClearNotes(-1);
   if (fCapturing) then
@@ -471,7 +523,7 @@ begin
 
   if (Ini.JukeboxScore = 1) then
     for Singer := 0 to JUKEBOX_SINGERS - 1 do
-      if IsSingerShown(Singer) then
+      if IsSingerShown(Singer) and IsScoreOn(Singer) then
         DrawScore(Singer);
 end;
 
@@ -575,7 +627,8 @@ begin
   PrintText(Points);
 end;
 
-// a singer who did not sing at all is only mentioned in duets
+// a singer who did not sing at all is only mentioned in duets. Without the
+// score, a singer is mentioned as "not scored".
 function TJukeboxSinging.IsInResult(Singer: integer): boolean;
 begin
   Result := fHasMic[Singer] and (not fHidden[Singer]) and (fDuet or (Player[Singer].ScoreTotalInt > 0));
@@ -590,7 +643,7 @@ begin
     Exit;
 
   for I := 0 to JUKEBOX_SINGERS - 1 do
-    if (not fHidden[I]) and (Player[I].ScoreTotalInt > 0) then
+    if (IsScoreOn(I)) and (Player[I].ScoreTotalInt > 0) then
       Result := true;
 
   if (Skipped) then
@@ -709,6 +762,12 @@ begin
   Renderer.DrawQuad(Left, PANEL_Y, 0, PANEL_W, PANEL_H, 0.12, 0.12, 0.12, 0.9);
   Renderer.DrawQuad(Left, PANEL_Y, 0, PANEL_W, 46, Col.R, Col.G, Col.B, 1);
   PrintCentered(Name, PANEL_Y + 6, 30, Ink, Ink, Ink, CenterX, PANEL_W - 20);
+
+  if (not IsScoreOn(Singer)) then
+  begin
+    PrintCentered(Language.Translate('JUKEBOX_RESULT_NOT_SCORED'), PANEL_Y + 170, 34, 0.7, 0.7, 0.7, CenterX, PANEL_W - 20);
+    Exit;
+  end;
 
   PrintCentered(IntToStr(Round(Player[Singer].ScoreTotalInt * Progress)), PANEL_Y + 52, 64, 1, 1, 1, CenterX, PANEL_W - 20);
   Renderer.DrawQuad(Left + 20, PANEL_Y + 132, 0, PANEL_W - 40, BAR_H, 0.3, 0.3, 0.3, 1);

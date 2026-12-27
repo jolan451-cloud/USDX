@@ -52,6 +52,7 @@ type
     Notes:        boolean;          // the notes are shown
     Score:        boolean;          // the score is shown
     SingerOn:     array[0..1] of boolean;    // notes and score of this singer
+    ScoreOn:      array[0..1] of boolean;    // score of this singer
     SingerColor:  array[0..1] of UTF8String; // name of the color
     Position:     real;             // position in the song in seconds
     Running:      boolean;          // the position moves on
@@ -212,6 +213,7 @@ begin
            ',"score":' + BoolToStr(State.Score, 'true', 'false');
   for I := 0 to High(State.SingerOn) do
     Extra := Extra + ',"chanteur' + IntToStr(I + 1) + '":' + BoolToStr(State.SingerOn[I], 'true', 'false') +
+             ',"score' + IntToStr(I + 1) + '":' + BoolToStr(State.ScoreOn[I], 'true', 'false') +
              ',"couleur' + IntToStr(I + 1) + '":' + JsonStr(State.SingerColor[I]);
   Position := ',"position_ms":' + IntToStr(Round(State.Position * 1000)) +
               ',"defile":' + BoolToStr(State.Running, 'true', 'false');
